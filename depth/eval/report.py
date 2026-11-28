@@ -87,6 +87,7 @@ def render(report: dict | None = None) -> None:
         lines += ["", f"## Grounded answers (`{a['method']}`)", "", "| Metric | Value |", "|---|---|"]
         for k in ("status_accuracy", "answered_rate_on_answerable", "false_abstention_rate",
                   "abstention_recall_on_negatives", "clarification_rate_missing_version", "citation_precision",
+                  "citation_recall",
                   "citations_resolve_rate", "citations_verified_rate", "wrong_version_citations",
                   "answer_expect_accuracy"):
             lines.append(f"| {k} | {a[k]} |")

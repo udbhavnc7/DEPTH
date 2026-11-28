@@ -67,6 +67,7 @@ def fetch_all(delay: float = 0.4, force: bool = False, log=print) -> dict:
         "documents": docs,
     }
     manifest["manifest_hash"] = manifest_hash(manifest)
+    manifest["changes"] = diff_documents(prev_docs, docs)
     config.MANIFEST_PATH.write_text(json.dumps(manifest, indent=1) + "\n")
     return manifest
 
@@ -76,3 +77,20 @@ def manifest_hash(manifest: dict) -> str:
     for d in sorted(manifest["documents"], key=lambda d: (d["version"], d["page"])):
         h.update(f"{d['version']}|{d['page']}|{d.get('sha256')}\n".encode())
     return h.hexdigest()[:16]
+
+
+def diff_documents(prev: dict, docs: list[dict]) -> dict:
+    """Which allowlisted documents were added, changed (new SHA-256) or became unavailable."""
+    out = {"added": [], "changed": [], "removed": []}
+    for d in docs:
+        key = (d["version"], d["page"])
+        old = prev.get(key)
+        name = f"{d['version']}/{d['page']}"
+        if old is None or (old.get("sha256") is None and d.get("sha256")):
+            if d.get("sha256"):
+                out["added"].append(name)
+        elif d.get("sha256") is None and old.get("sha256"):
+            out["removed"].append(name)
+        elif d.get("sha256") != old.get("sha256"):
+            out["changed"].append(name)
+    return out

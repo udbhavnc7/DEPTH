@@ -23,6 +23,8 @@ def main(argv: list[str] | None = None) -> int:
     f = sub.add_parser("fetch", help="download allowlisted docs and write corpus/manifest.json")
     f.add_argument("--force", action="store_true")
     sub.add_parser("build", help="parse, chunk and build BM25 + dense indexes")
+    sub.add_parser("refresh", help="re-fetch the allowlist; rebuild only if a snapshot changed "
+                                   "(embeddings are reused for unchanged chunks)")
     for name in ("search", "ask"):
         s = sub.add_parser(name)
         s.add_argument("query")
@@ -37,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     t = sub.add_parser("tune", help="tune RRF k / depth / route weights / abstention on the dev split")
     t.add_argument("--quick", action="store_true")
     t.add_argument("--abstain-only", action="store_true", help="only recalibrate the abstention threshold")
+    t.add_argument("--answers-only", action="store_true", help="only tune answer citation selection")
     sub.add_parser("report", help="render charts + markdown from reports/benchmark.json")
     sv = sub.add_parser("serve", help="run the API + UI")
     sv.add_argument("--host", default="127.0.0.1")
@@ -48,6 +51,24 @@ def main(argv: list[str] | None = None) -> int:
 
         m = fetch_all(force=args.force)
         print(f"manifest {m['manifest_hash']}: {sum(d['status'] == 200 for d in m['documents'])} documents")
+    elif args.cmd == "refresh":
+        from depth.corpus.fetch import fetch_all
+        from depth.index.build import build_index
+        from depth import config as cfg
+
+        m = fetch_all(force=True, log=lambda s: None)
+        ch = m["changes"]
+        print(f"manifest {m['manifest_hash']}: added={len(ch['added'])} changed={len(ch['changed'])} "
+              f"removed={len(ch['removed'])}")
+        for k in ("added", "changed", "removed"):
+            for name in ch[k]:
+                print(f"  {k}: {name}")
+        meta_path = cfg.INDEX_DIR / "meta.json"
+        indexed = json.loads(meta_path.read_text()).get("manifest_hash") if meta_path.exists() else None
+        if indexed == m["manifest_hash"]:
+            print("index is up to date; nothing to rebuild")
+        else:
+            build_index()
     elif args.cmd == "build":
         from depth.index.build import build_index
 
@@ -88,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "tune":
         from depth.eval.tune import tune
 
-        tune(quick=args.quick, abstain_only=args.abstain_only)
+        tune(quick=args.quick, abstain_only=args.abstain_only, answers_only=args.answers_only)
     elif args.cmd == "report":
         from depth.eval.report import render
 

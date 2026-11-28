@@ -73,11 +73,14 @@ def eval_answers(engine: Engine, qs: list[dict], method: str = "hybrid_rerank") 
         relevant = [c for c in cites if c["version"] == q["version"] and c["anchor"] in gm]
         resolves = all(c["chunk_id"] in engine.by_id and engine.chunk(c["chunk_id"]).hash == c["hash"] for c in cites)
         text = " ".join(s["text"] for s in r.get("answer", []))
+        cited = {c["anchor"] for c in relevant}
+        rec = len(cited) / len(gm) if gm else None
         rows.append({
             "id": q["id"], "category": q["category"], "status": r["status"], "expected": q["expected_status"],
             "status_ok": r["status"] in q["expected_status"].split("|"),
             "confidence": r.get("confidence"),
             "citations": len(cites), "citation_precision": (len(relevant) / len(cites)) if cites else None,
+            "citation_recall": rec if cites else None,
             "citations_resolve": resolves, "citations_verified": r.get("citations_verified", True),
             "wrong_version_citations": sum(1 for c in cites if q["version"] and c["version"] != q["version"]),
             "expect_ok": all(e.lower() in text.lower() for e in q["expect"]) if q["expect"] and r["status"] == "answered" else None,
@@ -100,6 +103,7 @@ def eval_answers(engine: Engine, qs: list[dict], method: str = "hybrid_rerank") 
         "abstention_recall_on_negatives": rate([x["status"] in ("abstain", "not_in_version") for x in neg]),
         "clarification_rate_missing_version": rate([x["status"] == "needs_version" for x in rows if x["category"] == "missing_version"]),
         "citation_precision": rate(prec),
+        "citation_recall": rate([x["citation_recall"] for x in rows if x["citation_recall"] is not None and x["expected"] == "answered"]),
         "citations_resolve_rate": rate([x["citations_resolve"] for x in rows]),
         "citations_verified_rate": rate([x["citations_verified"] for x in rows]),
         "wrong_version_citations": sum(x["wrong_version_citations"] for x in rows),

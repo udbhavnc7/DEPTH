@@ -23,5 +23,7 @@
   "max_false_abstention": 0.15,
   "dev_false_abstention": 0.0256,
   "dev_negative_recall": 0.6667
- }
+ },
+ "answer_secondary_margin": 0.5,
+ "answer_max_citations": 2
 }

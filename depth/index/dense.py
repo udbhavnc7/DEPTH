@@ -30,6 +30,7 @@ class DenseIndex:
         self.model_name = model_name
         self.matrix = np.zeros((0, 0), dtype=np.float32)
         self._faiss: dict[tuple, object] = {}
+        self.embedded_count = 0
 
     def build(self, texts: list[str], hashes: list[str], cache_path: Path | None = None,
               batch_size: int = 32, log=print) -> "DenseIndex":
@@ -38,6 +39,7 @@ class DenseIndex:
             data = np.load(cache_path, allow_pickle=False)
             cache = dict(zip(data["hashes"].tolist(), data["vectors"]))
         todo = [i for i, h in enumerate(hashes) if h not in cache]
+        self.embedded_count = len(todo)
         log(f"  dense: {len(hashes) - len(todo)} cached, embedding {len(todo)} chunks with {self.model_name}")
         if todo:
             vecs = get_model(self.model_name).encode(

@@ -54,3 +54,11 @@ def test_allowlist_rejects_other_urls():
     assert is_allowed("https://www.postgresql.org/docs/17/sql-copy.html", al)
     assert not is_allowed("https://www.postgresql.org/docs/17/sql-drop.html", al)
     assert not is_allowed("https://evil.example/docs/17/sql-copy.html", al)
+
+
+def test_manifest_diff():
+    from depth.corpus.fetch import diff_documents
+    prev = {("17", "a"): {"sha256": "x"}, ("17", "b"): {"sha256": "y"}, ("17", "c"): {"sha256": "z"}}
+    docs = [{"version": "17", "page": "a", "sha256": "x"}, {"version": "17", "page": "b", "sha256": "NEW"},
+            {"version": "17", "page": "c", "sha256": None}, {"version": "17", "page": "d", "sha256": "w"}]
+    assert diff_documents(prev, docs) == {"added": ["17/d"], "changed": ["17/b"], "removed": ["17/c"]}

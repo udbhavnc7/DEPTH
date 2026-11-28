@@ -18,7 +18,16 @@ def bm25_text(c) -> str:
 
 def build_index(rechunk: bool = True, log=print) -> dict:
     t0 = time.perf_counter()
+    previous = {c.id: c.hash for c in load_chunks()} if config.CHUNKS_PATH.exists() else {}
     chunks = build_chunks(log=log) if rechunk else load_chunks()
+    current = {c.id: c.hash for c in chunks}
+    chunk_changes = {
+        "added": sum(1 for i in current if i not in previous),
+        "changed": sum(1 for i, h in current.items() if i in previous and previous[i] != h),
+        "removed": sum(1 for i in previous if i not in current),
+        "unchanged": sum(1 for i, h in current.items() if previous.get(i) == h),
+    }
+    log(f"  chunk diff vs previous build: {chunk_changes}")
     if rechunk:
         save_chunks(chunks)
     out = config.INDEX_DIR
@@ -38,6 +47,8 @@ def build_index(rechunk: bool = True, log=print) -> dict:
         "manifest_hash": manifest["manifest_hash"],
         "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "chunks": len(chunks),
+        "chunk_changes": chunk_changes,
+        "embedded_chunks": dense.embedded_count,
         "embed_model": dense.model_name,
         "bm25": bm25.stats(),
         "timings_s": {"chunking": round(t1 - t0, 2), "bm25": round(t2 - t1, 2), "dense": round(t3 - t2, 2)},

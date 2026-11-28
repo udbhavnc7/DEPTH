@@ -43,6 +43,8 @@ def load_retrieval_config() -> dict:
         "abstain_threshold": 0.0,
         "context_word_budget": 900,
         "evidence_chunks": 4,
+        "answer_secondary_margin": 1.5,
+        "answer_max_citations": 3,
     }
     if RETRIEVAL_CONFIG_PATH.exists():
         defaults.update(json.loads(RETRIEVAL_CONFIG_PATH.read_text()))

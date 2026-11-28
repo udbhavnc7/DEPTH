@@ -79,7 +79,8 @@ def _preview(engine: Engine, hit) -> dict:
             "snippet": c.text[:280]}
 
 
-def compose(engine: Engine, query: str, evidence, max_sentences: int = 4) -> tuple[list[dict], list[dict]]:
+def score_units(query: str, evidence) -> list:
+    """Cross-encoder score for every answerable unit (sentence, table row, code block) in the evidence."""
     cands = []  # (chunk_rank, position, kind, text, chunk)
     for rank, (_, c) in enumerate(evidence):
         for pos, (kind, text) in enumerate(split_units(c.text)):
@@ -87,19 +88,29 @@ def compose(engine: Engine, query: str, evidence, max_sentences: int = 4) -> tup
                 continue
             cands.append((rank, pos, kind, text, c))
     if not cands:
-        return [], []
+        return []
     scores = rerank_scores(query, [f"{' > '.join(c.heading[-2:])}: {t}" for _, _, _, t, c in cands])
-    scored = sorted(zip(scores, cands), key=lambda x: -x[0])
+    return sorted(zip(scores, cands), key=lambda x: -x[0])
+
+
+def select_units(query: str, scored: list, max_sentences: int = 4, secondary_margin: float = 1.5,
+                 max_citations: int = 3) -> tuple[list[dict], list[dict]]:
+    """Choose verbatim units: the best unit, supporting units from the top chunk, and units from
+    other chunks only when they score within `secondary_margin` of the best (and, for identifier
+    queries, mention the identifier). At most `max_citations` distinct chunks are cited."""
+    if not scored:
+        return [], []
     best = scored[0][0]
     chosen, per_chunk = [], {}
     want_code = bool(SYNTAX_HINT.search(query))
     want_default = bool(DEFAULT_HINT.search(query))
-
     seen_text: set[str] = set()
 
     def take(item):
         s, (rank, pos, kind, text, c) = item
         if text in seen_text or per_chunk.get(c.id, 0) >= 2 or len(chosen) >= max_sentences:
+            return
+        if c.id not in per_chunk and len(per_chunk) >= max_citations:
             return
         seen_text.add(text)
         chosen.append(item)
@@ -126,8 +137,7 @@ def compose(engine: Engine, query: str, evidence, max_sentences: int = 4) -> tup
             if x[0] >= best - 3.0:
                 take(x)
             continue
-        # Secondary chunks must be nearly as relevant and, for identifier queries, mention one.
-        if x[0] >= best - 1.5 and x[0] > 0 and (not idents or any(i in text.lower() for i in idents)):
+        if x[0] >= best - secondary_margin and x[0] > 0 and (not idents or any(i in text.lower() for i in idents)):
             take(x)
     chosen.sort(key=lambda x: (x[1][0], x[1][1]))
     numbering: dict[str, int] = {}
@@ -139,6 +149,13 @@ def compose(engine: Engine, query: str, evidence, max_sentences: int = 4) -> tup
         segments.append({"text": text, "kind": kind, "cite": numbering[c.id], "score": round(s, 3),
                          "verified": text in c.text})
     return segments, citations
+
+
+def compose(engine: Engine, query: str, evidence, cfg: dict | None = None) -> tuple[list[dict], list[dict]]:
+    cfg = cfg or engine.cfg
+    return select_units(query, score_units(query, evidence),
+                        secondary_margin=cfg.get("answer_secondary_margin", 1.5),
+                        max_citations=cfg.get("answer_max_citations", 3))
 
 
 IDENT_BONUS = 3.0
@@ -231,7 +248,7 @@ def ask(engine: Engine, text: str, version: str | None = None, method: str = "hy
 
     # 4. Extractive, cited answer.
     t2 = time.perf_counter()
-    segments, citations = compose(engine, text, evidence)
+    segments, citations = compose(engine, text, evidence, cfg)
     t3 = time.perf_counter()
     return {**base, "version": version, "status": "answered", "confidence": round(conf, 3),
             "threshold": threshold, "answer": segments, "citations": citations,

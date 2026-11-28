@@ -6,7 +6,7 @@ import json
 
 from depth import config
 from depth.eval.runner import eval_retrieval, load_questions
-from depth.generation.answer import _evidence, confidence, presence_gate
+from depth.generation.answer import _evidence, confidence, presence_gate, score_units, select_units
 from depth.models import Query
 from depth.retrieval.engine import get_engine
 
@@ -18,12 +18,12 @@ def _ndcg(engine, qs, method, overrides):
 MAX_FALSE_ABSTENTION = 0.15
 
 
-def tune(quick: bool = False, abstain_only: bool = False, log=print) -> dict:
+def tune(quick: bool = False, abstain_only: bool = False, answers_only: bool = False, log=print) -> dict:
     engine = get_engine()
     dev = load_questions("dev")
-    if abstain_only:
+    if abstain_only or answers_only:
         best = json.loads(config.RETRIEVAL_CONFIG_PATH.read_text())
-        best.update(calibrate_abstention(engine, dev, best, log))
+        best.update(calibrate_abstention(engine, dev, best, log) if abstain_only else tune_answers(engine, dev, best, log))
         config.RETRIEVAL_CONFIG_PATH.write_text(json.dumps(best, indent=1) + "\n")
         engine.cfg = config.load_retrieval_config()
         return best
@@ -58,6 +58,7 @@ def tune(quick: bool = False, abstain_only: bool = False, log=print) -> dict:
     best["rerank_n"] = max(rr, key=lambda n: (round(rr[n], 3), -n))
 
     best.update(calibrate_abstention(engine, dev, best, log))
+    best.update(tune_answers(engine, dev, best, log))
 
     config.RETRIEVAL_CONFIG_PATH.parent.mkdir(exist_ok=True)
     config.RETRIEVAL_CONFIG_PATH.write_text(json.dumps(best, indent=1) + "\n")
@@ -100,3 +101,33 @@ def calibrate_abstention(engine, dev: list[dict], best: dict, log=print) -> dict
             "abstain_calibration": {"dev_answerable": len(pos), "dev_negative": len(neg),
                                     "max_false_abstention": MAX_FALSE_ABSTENTION,
                                     "dev_false_abstention": round(fa, 4), "dev_negative_recall": round(tnr, 4)}}
+
+
+def tune_answers(engine, dev: list[dict], best: dict, log=print) -> dict:
+    """Pick the answer-selection margin and citation cap that maximise cited-section F1 against the
+    dev judgments (precision of citations vs coverage of gold sections)."""
+    cfg = {**engine.cfg, **best}
+    cached = []
+    for q in dev:
+        if not q["gold"] or q["version"] is None:
+            continue
+        r = engine.search(Query(q["question"], q["version"]), "hybrid_rerank", overrides=best)
+        ev = _evidence(engine, r.hits, cfg)
+        cached.append((q, score_units(q["question"], ev)))
+    results = {}
+    for margin in (0.5, 1.0, 1.5, 2.5):
+        for cap in (1, 2, 3):
+            f1s = []
+            for q, scored in cached:
+                gold = {g["anchor"] for g in q["gold"]}
+                _, cites = select_units(q["question"], scored, secondary_margin=margin, max_citations=cap)
+                cited = {c["anchor"] for c in cites}
+                tp = len(cited & gold)
+                p = tp / len(cited) if cited else 0.0
+                rc = tp / len(gold)
+                f1s.append(2 * p * rc / (p + rc) if p + rc else 0.0)
+            results[(margin, cap)] = sum(f1s) / len(f1s)
+            log(f"  answers margin={margin} max_citations={cap} cited-section F1={results[(margin, cap)]:.4f}")
+    (margin, cap), f1 = max(results.items(), key=lambda x: (round(x[1], 4), x[0][1], x[0][0]))
+    log(f"  -> answer_secondary_margin={margin} answer_max_citations={cap} (F1 {f1:.4f})")
+    return {"answer_secondary_margin": margin, "answer_max_citations": cap}

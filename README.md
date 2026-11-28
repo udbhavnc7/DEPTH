@@ -55,7 +55,8 @@ depth fetch            # download the allowlisted snapshot -> data/raw, corpus/m
 depth build            # parse, chunk, BM25 + dense indexes -> index_store/  (≈4 min on 2 CPUs first time, cached after)
 depth search "pg_basebackup -D" -v 17 -m hybrid
 depth ask "How do I set transaction_timeout?" -v 16      # -> not_in_version (only documented for 17)
-depth tune             # tune RRF k / depth / route weights / rerank N / abstention on the DEV split only
+depth refresh          # re-fetch the allowlist; rebuild only if a snapshot changed (unchanged chunks reuse cached embeddings)
+depth tune             # tune RRF k / depth / route weights / rerank N / abstention / citation selection on the DEV split only
 depth eval --split test  # benchmark -> reports/benchmark.{json,md} + charts
 
 cd ui && npm install && npm run build && cd ..
@@ -89,8 +90,8 @@ citation precision, citation resolution and verbatim checks, status accuracy (an
 not_in_version / needs_version), and expected-fact accuracy with a gold-evidence upper bound.
 Latency is reported as p50/p95, with retrieval and generation measured separately.
 
-RRF `k`, candidate depth, route weights, rerank depth and the abstention threshold are tuned on the
-**dev** split only. They are stored in `config/retrieval.json`, and results are reported on the
+RRF `k`, candidate depth, route weights, rerank depth, the abstention threshold and the answer
+citation-selection margin/cap (maximizing cited-section F1) are tuned on the **dev** split only. They are stored in `config/retrieval.json`, and results are reported on the
 held-out **test** split. See [`reports/benchmark.md`](reports/benchmark.md).
 
 ## Design decisions and limits
@@ -107,6 +108,9 @@ held-out **test** split. See [`reports/benchmark.md`](reports/benchmark.md).
   verbatim in the evidence. The threshold is calibrated for balanced accuracy on dev.
 - **Extractive generation** keeps answers grounded but sometimes terse. A hosted LLM is deliberately
   not used, so no documents leave the machine.
+- **Incremental refresh.** `depth refresh` compares each snapshot's SHA-256 with the manifest and
+  reports added, changed and removed pages. It rebuilds only when the manifest changed; `meta.json`
+  records the chunk diff and how many chunks were actually re-embedded.
 - BM25 statistics (N, df, avgdl) are computed over the whole multi-version corpus. Filtering affects
   the candidate set only.
 - Dev-set tuning differences are small, with overlapping CIs on about 40 dev questions. Treat the

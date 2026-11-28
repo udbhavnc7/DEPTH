@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+      - name: Install
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[dev,faiss]"
+      - name: Unit tests (integration tests skip without a built index)
+        run: pytest -q
+      - name: Questions file is in sync with its source
+        run: |
+          python - <<'PY'
+          import json, sys
+          sys.path.insert(0, "eval")
+          import questions_src as s
+          rows = [json.loads(l) for l in open("eval/questions.jsonl")]
+          assert len(rows) == len(s.Q), (len(rows), len(s.Q))
+          assert [r["question"] for r in rows] == [q[0] for q in s.Q]
+          print(len(rows), "questions in sync")
+          PY
+
+  ui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - run: npx oxlint src
+      - run: npm run build
