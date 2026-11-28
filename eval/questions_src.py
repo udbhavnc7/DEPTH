@@ -181,7 +181,40 @@ def build(sections: dict) -> list[dict]:
                     "gold": g, "expect": expect})
     if errors:
         print("\n".join(errors), file=sys.stderr)
+    assign_group_splits(out)
     return out
+
+
+def assign_group_splits(rows: list[dict]) -> None:
+    """Questions that share a judged section (same version + anchor) or a primary page form one group,
+    and a whole group goes to one split, so no judged section is used for both tuning and testing."""
+    parent = list(range(len(rows)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    seen: dict = {}
+    for i, r in enumerate(rows):
+        keys = [("sec", r["version"], g["anchor"]) for g in r["gold"]]
+        if r["gold"]:
+            keys.append(("page", r["gold"][0]["page"]))
+        for k in keys:
+            if k in seen:
+                parent[find(i)] = find(seen[k])
+            else:
+                seen[k] = i
+    groups: dict[int, list[int]] = {}
+    for i, r in enumerate(rows):
+        if r["gold"]:
+            groups.setdefault(find(i), []).append(i)
+    for members in groups.values():
+        dev_votes = sum(rows[i]["gold"][0]["page"] in DEV_TOPICS for i in members)
+        split = "dev" if 2 * dev_votes > len(members) else "test"
+        for i in members:
+            rows[i]["split"] = split
 
 
 if __name__ == "__main__":
