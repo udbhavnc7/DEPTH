@@ -5,7 +5,9 @@ Search is exact: NumPy matmul over the version-filtered rows (or a per-version F
 IndexFlatIP when ``backend='faiss'``). ANN is deliberately not used at this corpus size."""
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -25,6 +27,15 @@ def passage_text(heading: list[str], text: str) -> str:
     return " > ".join(heading) + "\n" + text
 
 
+def passage_hash(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:20]
+
+
+def cache_path_for(model_name: str) -> Path:
+    """One cache file per embedding model, so vectors from different models never mix."""
+    return config.EMBED_CACHE_DIR / (re.sub(r"[^A-Za-z0-9._-]+", "__", model_name) + ".npz")
+
+
 class DenseIndex:
     def __init__(self, model_name: str = config.EMBED_MODEL):
         self.model_name = model_name
@@ -37,7 +48,8 @@ class DenseIndex:
         cache: dict[str, np.ndarray] = {}
         if cache_path and cache_path.exists():
             data = np.load(cache_path, allow_pickle=False)
-            cache = dict(zip(data["hashes"].tolist(), data["vectors"]))
+            if str(data["model"]) == self.model_name:
+                cache = dict(zip(data["hashes"].tolist(), data["vectors"]))
         todo = [i for i, h in enumerate(hashes) if h not in cache]
         self.embedded_count = len(todo)
         log(f"  dense: {len(hashes) - len(todo)} cached, embedding {len(todo)} chunks with {self.model_name}")
@@ -52,7 +64,8 @@ class DenseIndex:
             cache_path.parent.mkdir(parents=True, exist_ok=True)
             keep = set(hashes)
             hs = [h for h in cache if h in keep]
-            np.savez(cache_path, hashes=np.array(hs), vectors=np.stack([cache[h] for h in hs]))
+            np.savez(cache_path, model=np.array(self.model_name), hashes=np.array(hs),
+                     vectors=np.stack([cache[h] for h in hs]))
         return self
 
     def embed_query(self, query: str) -> np.ndarray:

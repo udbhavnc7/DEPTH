@@ -3,17 +3,22 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import time
 from datetime import datetime, timezone
 
 from depth import config
 from depth.corpus.chunk import build_chunks, load_chunks, save_chunks
 from depth.index.bm25 import BM25Index
-from depth.index.dense import DenseIndex, passage_text
+from depth.index.dense import DenseIndex, cache_path_for, passage_hash, passage_text
 
 
 def bm25_text(c) -> str:
     return " ".join(c.heading[-2:]) + "\n" + c.text
+
+
+def digest(chunks) -> str:
+    return hashlib.sha256("".join(c.id + c.hash for c in chunks).encode()).hexdigest()[:12]
 
 
 def build_index(rechunk: bool = True, log=print) -> dict:
@@ -28,25 +33,30 @@ def build_index(rechunk: bool = True, log=print) -> dict:
         "unchanged": sum(1 for i, h in current.items() if previous.get(i) == h),
     }
     log(f"  chunk diff vs previous build: {chunk_changes}")
-    if rechunk:
-        save_chunks(chunks)
-    out = config.INDEX_DIR
-    out.mkdir(parents=True, exist_ok=True)
+    # Build into a sibling directory and swap it in at the end, so an interrupted build never
+    # leaves chunks, BM25 and dense artifacts from different snapshots side by side.
+    final = config.INDEX_DIR
+    out = final.parent / (final.name + ".tmp")
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    save_chunks(chunks, out / "chunks.jsonl")
     t1 = time.perf_counter()
     bm25 = BM25Index().build([bm25_text(c) for c in chunks])
     bm25.save(out / "bm25.pkl")
     t2 = time.perf_counter()
-    dense = DenseIndex().build([passage_text(c.heading, c.text) for c in chunks], [c.hash for c in chunks],
-                               cache_path=out / "embedding_cache.npz", log=log)
+    passages = [passage_text(c.heading, c.text) for c in chunks]
+    dense = DenseIndex()
+    dense.build(passages, [passage_hash(p) for p in passages], cache_path=cache_path_for(dense.model_name), log=log)
     dense.save(out)
     t3 = time.perf_counter()
     manifest = json.loads(config.MANIFEST_PATH.read_text())
-    chunk_digest = hashlib.sha256("".join(c.hash for c in chunks).encode()).hexdigest()[:12]
+    chunk_digest = digest(chunks)
     meta = {
         "index_version": f"{manifest['manifest_hash'][:8]}-{chunk_digest}",
         "manifest_hash": manifest["manifest_hash"],
         "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "chunks": len(chunks),
+        "chunk_digest": chunk_digest,
         "chunk_changes": chunk_changes,
         "embedded_chunks": dense.embedded_count,
         "embed_model": dense.model_name,
@@ -55,5 +65,11 @@ def build_index(rechunk: bool = True, log=print) -> dict:
         "size_bytes": {p.name: p.stat().st_size for p in out.iterdir() if p.is_file()},
     }
     (out / "meta.json").write_text(json.dumps(meta, indent=1))
+    old = final.parent / (final.name + ".old")
+    shutil.rmtree(old, ignore_errors=True)
+    if final.exists():
+        final.rename(old)
+    out.rename(final)
+    shutil.rmtree(old, ignore_errors=True)
     log(f"  index {meta['index_version']} built: {meta['timings_s']}")
     return meta

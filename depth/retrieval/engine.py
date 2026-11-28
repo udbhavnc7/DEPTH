@@ -19,7 +19,7 @@ import numpy as np
 from depth import config
 from depth.corpus.chunk import load_chunks
 from depth.index.bm25 import BM25Index
-from depth.index.build import bm25_text
+from depth.index.build import bm25_text, digest
 from depth.index.dense import DenseIndex, passage_text
 from depth.index.tokenizer import identifiers, tokenize
 from depth.models import Chunk, Hit, Query
@@ -64,13 +64,16 @@ class Engine:
     def __init__(self, index_dir=config.INDEX_DIR):
         self.index_dir = index_dir
         self.meta = json.loads((index_dir / "meta.json").read_text())
-        self.chunks: list[Chunk] = load_chunks()
-        if len(self.chunks) != self.meta["chunks"]:
+        self.meta_mtime = (index_dir / "meta.json").stat().st_mtime_ns
+        self.chunks: list[Chunk] = load_chunks(index_dir / "chunks.jsonl")
+        if len(self.chunks) != self.meta["chunks"] or digest(self.chunks) != self.meta.get("chunk_digest"):
             raise RuntimeError("chunk store and index are out of sync; run `depth build`")
         self.by_id = {c.id: i for i, c in enumerate(self.chunks)}
         self.versions = np.array([c.version for c in self.chunks])
         self.bm25 = BM25Index.load(index_dir / "bm25.pkl")
         self.dense = DenseIndex.load(index_dir)
+        if self.bm25.n_docs != len(self.chunks) or len(self.dense.matrix) != len(self.chunks):
+            raise RuntimeError("index artifacts disagree on the number of chunks; run `depth build`")
         self.cfg = config.load_retrieval_config()
 
     # ---------- helpers ----------
@@ -169,8 +172,10 @@ _engine: Engine | None = None
 
 
 def get_engine(reload: bool = False) -> Engine:
+    """Process-wide engine; reloads automatically when a rebuild swapped in a new index."""
     global _engine
-    if _engine is None or reload:
+    meta = config.INDEX_DIR / "meta.json"
+    if _engine is None or reload or (meta.exists() and meta.stat().st_mtime_ns != _engine.meta_mtime):
         _engine = Engine()
     return _engine
 
