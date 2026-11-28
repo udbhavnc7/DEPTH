@@ -188,8 +188,10 @@ def ask(engine: Engine, text: str, version: str | None = None, method: str = "hy
         overrides: dict | None = None) -> dict:
     cfg = {**engine.cfg, **(overrides or {})}
     t0 = time.perf_counter()
-    presence = engine.identifier_presence(text)
     versions = engine.available_versions()
+    if version is not None and version not in versions:
+        raise ValueError(f"unknown version {version!r}; available: {versions}")
+    presence = engine.identifier_presence(text)
     base = {"query": text, "version": version, "method": method, "identifier_presence": presence,
             "index_version": engine.meta["index_version"], "stale_index": engine.stale()}
 

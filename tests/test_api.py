@@ -31,3 +31,16 @@ def test_bad_inputs(client):
     assert client.post("/api/search", json={"query": "x", "version": "9"}).status_code == 400
     assert client.post("/api/search", json={"query": "x", "method": "nope"}).status_code == 400
     assert client.get("/api/chunks/nope").status_code == 404
+
+
+def test_ask_rejects_unindexed_version(client):
+    r = client.post("/api/ask", json={"query": "How do I set transaction_timeout?", "version": "15"})
+    assert r.status_code == 400 and "unknown version" in r.json()["detail"]
+
+
+def test_spa_fallback_stays_in_dist(client):
+    from depth import config
+    if not config.UI_DIST.exists():
+        return
+    r = client.get("/..%2F..%2Fpyproject.toml")
+    assert "[project]" not in r.text
