@@ -1,0 +1,1049 @@
+{
+ "source": "postgresql",
+ "license": "PostgreSQL Documentation is released under the PostgreSQL License (https://www.postgresql.org/about/licence/).",
+ "url_template": "https://www.postgresql.org/docs/{version}/{page}.html",
+ "versions": [
+  "16",
+  "17"
+ ],
+ "documents": [
+  {
+   "version": "16",
+   "page": "runtime-config-file-locations",
+   "url": "https://www.postgresql.org/docs/16/runtime-config-file-locations.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:37+00:00",
+   "sha256": "ebe31ef88e6885ee2a2eddbd228e4f53101489e2fb3ebe2dc0557c386eb102d8",
+   "bytes": 18910,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "runtime-config-connection",
+   "url": "https://www.postgresql.org/docs/16/runtime-config-connection.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:38+00:00",
+   "sha256": "331178c7244c9e254804db060b76a5dadfee46aa71ad4b1d0685b6cf942314c2",
+   "bytes": 58792,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "runtime-config-resource",
+   "url": "https://www.postgresql.org/docs/16/runtime-config-resource.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:39+00:00",
+   "sha256": "d59228f0476be92bad2ad7434c999344fd098ed34575f5c7d5db22229591cfe1",
+   "bytes": 70758,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "runtime-config-wal",
+   "url": "https://www.postgresql.org/docs/16/runtime-config-wal.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:39+00:00",
+   "sha256": "3797ae3cbe8a7ac8ca641250df58e82d0bbf428a559f82ae525101c7c6c0b123",
+   "bytes": 79718,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "runtime-config-replication",
+   "url": "https://www.postgresql.org/docs/16/runtime-config-replication.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:40+00:00",
+   "sha256": "82996b3e89f0d13cc2329f7e850eeba68cdfc42da9800cd5f3e4663f089c902f",
+   "bytes": 57820,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "runtime-config-query",
+   "url": "https://www.postgresql.org/docs/16/runtime-config-query.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:41+00:00",
+   "sha256": "76f816e75f1ff9d9c35bacce412157118f552b4cdc9d566d8fcc8e0872d87dbe",
+   "bytes": 58826,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "runtime-config-logging",
+   "url": "https://www.postgresql.org/docs/16/runtime-config-logging.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:41+00:00",
+   "sha256": "490f09964c61a65ef5eb32a47b7611afdf4c57d702958db58827b5cb5771a836",
+   "bytes": 94251,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "runtime-config-statistics",
+   "url": "https://www.postgresql.org/docs/16/runtime-config-statistics.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:42+00:00",
+   "sha256": "657283445607e49ef7097d0a5792e652898a1c3a4f22c9fd4434e9b67c9b68f2",
+   "bytes": 27037,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "runtime-config-autovacuum",
+   "url": "https://www.postgresql.org/docs/16/runtime-config-autovacuum.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:43+00:00",
+   "sha256": "59419e848d0d7b49ba209c3e043a94c2a52ac19a51edd93d07a190eee3cd1682",
+   "bytes": 26301,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "runtime-config-client",
+   "url": "https://www.postgresql.org/docs/16/runtime-config-client.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:43+00:00",
+   "sha256": "e6d37b0018516bec263e131e4f80fc7f8270e88b1993fecbb0da7e35c5e0dd49",
+   "bytes": 83464,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "runtime-config-locks",
+   "url": "https://www.postgresql.org/docs/16/runtime-config-locks.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:44+00:00",
+   "sha256": "26f6eea20e0a60876da9d243a408ee2b18c193f2f5311782d01bf700ab7133ba",
+   "bytes": 19667,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "runtime-config-compatible",
+   "url": "https://www.postgresql.org/docs/16/runtime-config-compatible.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:45+00:00",
+   "sha256": "7a610a19a32d37d57eea9e3db014f3bdea8fb538ba735c1253e4d7494095afc6",
+   "bytes": 26307,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "runtime-config-error-handling",
+   "url": "https://www.postgresql.org/docs/16/runtime-config-error-handling.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:45+00:00",
+   "sha256": "66f80bb7d81527f09eb8f3b53a7f6a9248f77f351fa7ad2bc8c5705007f23d16",
+   "bytes": 17617,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "runtime-config-preset",
+   "url": "https://www.postgresql.org/docs/16/runtime-config-preset.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:46+00:00",
+   "sha256": "2c41b8bf3929b292a7b27104134ae41a60f81be6c11b4083b31d2bf02392e002",
+   "bytes": 25118,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "runtime-config-developer",
+   "url": "https://www.postgresql.org/docs/16/runtime-config-developer.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:46+00:00",
+   "sha256": "760d868bb814d3f431a9ca15558b47a6fb5688766b12c775a3e5870073e49e8e",
+   "bytes": 48198,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "kernel-resources",
+   "url": "https://www.postgresql.org/docs/16/kernel-resources.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:47+00:00",
+   "sha256": "7823ac8a9bbc590dd049ce4607131b26ea55ac1ae0fae9810965800d72575505",
+   "bytes": 54464,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "auth-pg-hba-conf",
+   "url": "https://www.postgresql.org/docs/16/auth-pg-hba-conf.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:48+00:00",
+   "sha256": "ac2d1d010d6151632e9bd31bde8ded516f5c88f3313f7f5bebbbfd78a7ae6084",
+   "bytes": 52033,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "auth-password",
+   "url": "https://www.postgresql.org/docs/16/auth-password.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:49+00:00",
+   "sha256": "859181e3db340220bbb10b86a8b9a570b4bc35327fb8ebb723270c142e7af736",
+   "bytes": 16832,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "libpq-connect",
+   "url": "https://www.postgresql.org/docs/16/libpq-connect.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:49+00:00",
+   "sha256": "d107dacee2869315ba761a365d47c173b16bbcc39ced79b877305386bb678490",
+   "bytes": 108781,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "sql-createtable",
+   "url": "https://www.postgresql.org/docs/16/sql-createtable.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:50+00:00",
+   "sha256": "fb516f83ce5376c41388ce7b348f773c6e6aa5d1030ceefd73d0cf998c7d7d24",
+   "bytes": 124031,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "sql-altertable",
+   "url": "https://www.postgresql.org/docs/16/sql-altertable.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:51+00:00",
+   "sha256": "d321bc2fd921dee7ff3dd55437c60123d0c2707600629c36251f823e7301ee62",
+   "bytes": 97279,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "sql-createindex",
+   "url": "https://www.postgresql.org/docs/16/sql-createindex.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:52+00:00",
+   "sha256": "820e8a7ec1a40ef1152eec574f26e8c07aee964c1074289828e167d15e4a6137",
+   "bytes": 54444,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "sql-vacuum",
+   "url": "https://www.postgresql.org/docs/16/sql-vacuum.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:52+00:00",
+   "sha256": "e2a824d920e246f9533c18a66a509f1e3bd3d0ab50f4bc23e8008e6085bb8054",
+   "bytes": 37037,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "sql-copy",
+   "url": "https://www.postgresql.org/docs/16/sql-copy.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:53+00:00",
+   "sha256": "e01679472ed9ed8c133b9c1906ac7e1fb9fd13b23d2bb2c5919b74a574ccb7c6",
+   "bytes": 57795,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "sql-explain",
+   "url": "https://www.postgresql.org/docs/16/sql-explain.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:54+00:00",
+   "sha256": "0cbaa82279c25ddd44f41a3c102ce01d55cac66a4d65700c7642267399a2ade5",
+   "bytes": 32829,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "sql-merge",
+   "url": "https://www.postgresql.org/docs/16/sql-merge.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:54+00:00",
+   "sha256": "60ea5ac85ea8d5791ea7ff142dd473600abb7c23eecc0a320407508b6c2e029b",
+   "bytes": 35098,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "sql-altersystem",
+   "url": "https://www.postgresql.org/docs/16/sql-altersystem.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:55+00:00",
+   "sha256": "5b6346a7462201bb83786017113a6cd13d88399f80c62919cd2f5bbc34d8119c",
+   "bytes": 16377,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "sql-createsubscription",
+   "url": "https://www.postgresql.org/docs/16/sql-createsubscription.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:55+00:00",
+   "sha256": "34ab62e78b40f77126b5071c72b0f82feb6e2805d76a5953bd414ed137a7aff5",
+   "bytes": 36393,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "routine-vacuuming",
+   "url": "https://www.postgresql.org/docs/16/routine-vacuuming.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:56+00:00",
+   "sha256": "713043a787112b80fed1bfe433ad505f96634f60abfdb437a8d96bdcb8c10bcc",
+   "bytes": 66238,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "indexes-types",
+   "url": "https://www.postgresql.org/docs/16/indexes-types.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:57+00:00",
+   "sha256": "4d4ea298fdec035ffcd732ee7c69eab67609ea300bfdfad486686163f4e3e8a6",
+   "bytes": 26308,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "transaction-iso",
+   "url": "https://www.postgresql.org/docs/16/transaction-iso.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:57+00:00",
+   "sha256": "8601b76743499e3dc4e9baabc4fa5c95a28043a50d0dee3962d700fad1c5b5b0",
+   "bytes": 47335,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "explicit-locking",
+   "url": "https://www.postgresql.org/docs/16/explicit-locking.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:58+00:00",
+   "sha256": "e4e16a0b4c6c0d4a3e140b17fcda2cc5593a5dab58ee2a991439ef90320a9af1",
+   "bytes": 46790,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "ddl-partitioning",
+   "url": "https://www.postgresql.org/docs/16/ddl-partitioning.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:37:59+00:00",
+   "sha256": "294dd8a4303015b32dd7ccab6c19ed15083aab677b1c041efc6b10874b317004",
+   "bytes": 71312,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "using-explain",
+   "url": "https://www.postgresql.org/docs/16/using-explain.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:00+00:00",
+   "sha256": "db690ae1a61b1961378e872d2d92e296d119acd3477c77d9ea0cee6e2b156fb2",
+   "bytes": 58632,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "populate",
+   "url": "https://www.postgresql.org/docs/16/populate.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:00+00:00",
+   "sha256": "50f3319206c132be5b9b4a2e85e6f7d1175c6ca90c364716009f66a0223ddc86",
+   "bytes": 31647,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "datatype-json",
+   "url": "https://www.postgresql.org/docs/16/datatype-json.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:01+00:00",
+   "sha256": "ffd676419de41032da637ab2de96d5b98bd39dae4f8482484ab5848d64ac0d51",
+   "bytes": 60241,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "functions-json",
+   "url": "https://www.postgresql.org/docs/16/functions-json.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:02+00:00",
+   "sha256": "5d825906649ccdcae34f4038b11257357e109c142de847403288f71fa46fe1c2",
+   "bytes": 129371,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "errcodes-appendix",
+   "url": "https://www.postgresql.org/docs/16/errcodes-appendix.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:02+00:00",
+   "sha256": "6df642fecc33530b68ef209896a95ceec323b6cd81d02ac3dba6526c4c8fded0",
+   "bytes": 66108,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "monitoring-stats",
+   "url": "https://www.postgresql.org/docs/16/monitoring-stats.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:03+00:00",
+   "sha256": "27538638e017a12fb949d9469b791018ced0867d9f6402cf472453b2931f4712",
+   "bytes": 267988,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "view-pg-wait-events",
+   "url": "https://www.postgresql.org/docs/16/view-pg-wait-events.html",
+   "status": 404,
+   "fetched_at": "2026-11-28T08:38:04+00:00",
+   "sha256": null
+  },
+  {
+   "version": "16",
+   "page": "pgstatstatements",
+   "url": "https://www.postgresql.org/docs/16/pgstatstatements.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:04+00:00",
+   "sha256": "9d59e8fc3f5a4f7649bb189727360d94bdc3736f4353dab38a0552e77f5505c7",
+   "bytes": 56298,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "wal-configuration",
+   "url": "https://www.postgresql.org/docs/16/wal-configuration.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:05+00:00",
+   "sha256": "07336db656089e6e22d2e9aff9dbc20799bc5932e1694632c2b80805748c1dda",
+   "bytes": 35425,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "continuous-archiving",
+   "url": "https://www.postgresql.org/docs/16/continuous-archiving.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:06+00:00",
+   "sha256": "647433b141cd3c317114fe02c98e29b25ecae19db540a2f8d8f52807e9c7982c",
+   "bytes": 69240,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "warm-standby",
+   "url": "https://www.postgresql.org/docs/16/warm-standby.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:07+00:00",
+   "sha256": "15e07367845f779e86584d8cf616e784d7c942c7bb1aa2b4abce888a3a028dc2",
+   "bytes": 62571,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "hot-standby",
+   "url": "https://www.postgresql.org/docs/16/hot-standby.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:07+00:00",
+   "sha256": "28c9b8dda5c51ecb35db2c7e6256025c0dc297cae5ac1ccfdea63afdfc88cf75",
+   "bytes": 51515,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "logical-replication-subscription",
+   "url": "https://www.postgresql.org/docs/16/logical-replication-subscription.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:08+00:00",
+   "sha256": "826481a6f160eeae997277ee5ac50f40f38c8c00e92e22b445188db237a4a375",
+   "bytes": 30763,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "event-triggers",
+   "url": "https://www.postgresql.org/docs/16/event-triggers.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:08+00:00",
+   "sha256": "062cc310bf46d6e1ad532683e0c92362f74820f22cc7e382359e5c107a66e8b8",
+   "bytes": 13593,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "app-pgbasebackup",
+   "url": "https://www.postgresql.org/docs/16/app-pgbasebackup.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:09+00:00",
+   "sha256": "21acd9f1f307bef14f78461ab69be7c6f8e068024185aac9aed061aa9733f71a",
+   "bytes": 53235,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "app-pgcombinebackup",
+   "url": "https://www.postgresql.org/docs/16/app-pgcombinebackup.html",
+   "status": 404,
+   "fetched_at": "2026-11-28T08:38:10+00:00",
+   "sha256": null
+  },
+  {
+   "version": "16",
+   "page": "app-pgdump",
+   "url": "https://www.postgresql.org/docs/16/app-pgdump.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:10+00:00",
+   "sha256": "729ac030842bc8c0e24953bcc39f3e9ede984d173f7cd1b45478e754946a68e7",
+   "bytes": 79670,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "release-16",
+   "url": "https://www.postgresql.org/docs/16/release-16.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:11+00:00",
+   "sha256": "6fad06aa02abb6fad9d3cc420416fe156b8cd0a31c34a5f06c057740e4f266eb",
+   "bytes": 144054,
+   "release": "16.16"
+  },
+  {
+   "version": "16",
+   "page": "release-17",
+   "url": "https://www.postgresql.org/docs/16/release-17.html",
+   "status": 301,
+   "fetched_at": "2026-11-28T08:38:12+00:00",
+   "sha256": null
+  },
+  {
+   "version": "17",
+   "page": "runtime-config-file-locations",
+   "url": "https://www.postgresql.org/docs/17/runtime-config-file-locations.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:12+00:00",
+   "sha256": "31b03434ac891e34ee375ea5f6592bc39fe326a628b4d9fad0547d8b205dd100",
+   "bytes": 18910,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "runtime-config-connection",
+   "url": "https://www.postgresql.org/docs/17/runtime-config-connection.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:13+00:00",
+   "sha256": "56ba96dfb7d18588307a07fc66fdf551616e2165de97ba52fcbc003353b50f0e",
+   "bytes": 56937,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "runtime-config-resource",
+   "url": "https://www.postgresql.org/docs/17/runtime-config-resource.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:14+00:00",
+   "sha256": "da14a5aaeea656bfdf40ef5c884f3201fd5323e3144e01c3866245acf33e4101",
+   "bytes": 75084,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "runtime-config-wal",
+   "url": "https://www.postgresql.org/docs/17/runtime-config-wal.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:15+00:00",
+   "sha256": "9076445134663df16bee4fbb5e214925b7e2329dd154286a6b698c2ea57425b2",
+   "bytes": 82975,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "runtime-config-replication",
+   "url": "https://www.postgresql.org/docs/17/runtime-config-replication.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:15+00:00",
+   "sha256": "0f1f707b6fc01a7bdfeb17f737e890c3393c9af1fc9e12812ac609ba4abd36b8",
+   "bytes": 60400,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "runtime-config-query",
+   "url": "https://www.postgresql.org/docs/17/runtime-config-query.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:16+00:00",
+   "sha256": "5955aed783b3a8ddd82979f48f86ec6a7b1446723f183a780d36577c4350f4f3",
+   "bytes": 59682,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "runtime-config-logging",
+   "url": "https://www.postgresql.org/docs/17/runtime-config-logging.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:17+00:00",
+   "sha256": "b067ffe0728d7ead531303b9389f8525e299fe037f79780e77a64b34195f7cc4",
+   "bytes": 94342,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "runtime-config-statistics",
+   "url": "https://www.postgresql.org/docs/17/runtime-config-statistics.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:17+00:00",
+   "sha256": "962019379e50825ac93f06eff26f800dcd20235df8e536a5bb1245fb2c5edc5d",
+   "bytes": 27037,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "runtime-config-autovacuum",
+   "url": "https://www.postgresql.org/docs/17/runtime-config-autovacuum.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:18+00:00",
+   "sha256": "ed1d2cd0ea0c0ed6e9e9adc71682c3609e66705574af54a19875c1eb08756247",
+   "bytes": 26301,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "runtime-config-client",
+   "url": "https://www.postgresql.org/docs/17/runtime-config-client.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:19+00:00",
+   "sha256": "31a35a8a9503aab64b03282931dfe64b2de4f499041a72a1592ddbe45e2ea664",
+   "bytes": 85550,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "runtime-config-locks",
+   "url": "https://www.postgresql.org/docs/17/runtime-config-locks.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:19+00:00",
+   "sha256": "5c0e7c6d76e2b118fe0897bc52cf96c60e6c46338d9b31eff3664f48a7011a8b",
+   "bytes": 19667,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "runtime-config-compatible",
+   "url": "https://www.postgresql.org/docs/17/runtime-config-compatible.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:20+00:00",
+   "sha256": "32632f69335349aa713dd97b07afd169de8881253f761f03de451b803541cc88",
+   "bytes": 28375,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "runtime-config-error-handling",
+   "url": "https://www.postgresql.org/docs/17/runtime-config-error-handling.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:20+00:00",
+   "sha256": "355f142467b4a6d211e2687e9737f3cc5c2ca204b6a3ce97986597abc9a3ece6",
+   "bytes": 17611,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "runtime-config-preset",
+   "url": "https://www.postgresql.org/docs/17/runtime-config-preset.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:21+00:00",
+   "sha256": "3b6f332563c23fdc4b363277c10870415f59fe22ad78eb3ddca34545c56d253a",
+   "bytes": 25910,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "runtime-config-developer",
+   "url": "https://www.postgresql.org/docs/17/runtime-config-developer.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:22+00:00",
+   "sha256": "4999fa603d7adea06562b6b302f19fff6701c0133eb72c927e628bcc015e1cde",
+   "bytes": 46796,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "kernel-resources",
+   "url": "https://www.postgresql.org/docs/17/kernel-resources.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:23+00:00",
+   "sha256": "b3de2897d3072045b819dae284ed8ca866e864c9a95da759204430e1b3fb829a",
+   "bytes": 53613,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "auth-pg-hba-conf",
+   "url": "https://www.postgresql.org/docs/17/auth-pg-hba-conf.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:23+00:00",
+   "sha256": "ab247dcf1375cca0736ce115115fa64eacc22c250d21c872a73b3bd31e824371",
+   "bytes": 52031,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "auth-password",
+   "url": "https://www.postgresql.org/docs/17/auth-password.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:24+00:00",
+   "sha256": "6a376499f5d455daf59f92ab3d93863f8e1fa23985aaf49283707d4cfe2cb207",
+   "bytes": 16642,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "libpq-connect",
+   "url": "https://www.postgresql.org/docs/17/libpq-connect.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:25+00:00",
+   "sha256": "aadfd6289d3e22e744490f9772f501a67baf8c0cc4bb71480303f7b181505bab",
+   "bytes": 114249,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "sql-createtable",
+   "url": "https://www.postgresql.org/docs/17/sql-createtable.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:25+00:00",
+   "sha256": "955a14ae3a1cbeb32651efedd869c4ab984a4da2a6380d2146ce4497990680e9",
+   "bytes": 124705,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "sql-altertable",
+   "url": "https://www.postgresql.org/docs/17/sql-altertable.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:26+00:00",
+   "sha256": "3147ab30758e09feb060df05c3482d8bd4efdf33c3a894457015eb1105abd1c4",
+   "bytes": 98841,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "sql-createindex",
+   "url": "https://www.postgresql.org/docs/17/sql-createindex.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:27+00:00",
+   "sha256": "39df4c371d3a34ab371411e4698e2c14d35d495e1b3923dafea99fb26a677f19",
+   "bytes": 54644,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "sql-vacuum",
+   "url": "https://www.postgresql.org/docs/17/sql-vacuum.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:27+00:00",
+   "sha256": "829c48332672cf6fb7fd75759e8f6638427c65852080c3a9cb830cc9431d4212",
+   "bytes": 37087,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "sql-copy",
+   "url": "https://www.postgresql.org/docs/17/sql-copy.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:28+00:00",
+   "sha256": "aed18fd176d4ca692b5ed0c13cd67e1c440476c24c1e18445efa2489f71c2b4c",
+   "bytes": 60301,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "sql-explain",
+   "url": "https://www.postgresql.org/docs/17/sql-explain.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:29+00:00",
+   "sha256": "4b498fa1a63252340964bfb47662018b98300f224aee145e573ef7aa523ba40a",
+   "bytes": 34663,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "sql-merge",
+   "url": "https://www.postgresql.org/docs/17/sql-merge.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:29+00:00",
+   "sha256": "52446dee3a9d6e7b50cdaa3c408771e1d36bc54219b23c2d9bf42507557f86ce",
+   "bytes": 41655,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "sql-altersystem",
+   "url": "https://www.postgresql.org/docs/17/sql-altersystem.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:30+00:00",
+   "sha256": "ad3294834d4b1bc59936a88d6efec789d513fbd451a248cc3c907f175fb913a3",
+   "bytes": 16798,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "sql-createsubscription",
+   "url": "https://www.postgresql.org/docs/17/sql-createsubscription.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:30+00:00",
+   "sha256": "ef27432e2f77ce93317f8363c213bf1e9de8ed20f6660ee615266ba0698bf2bf",
+   "bytes": 38095,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "routine-vacuuming",
+   "url": "https://www.postgresql.org/docs/17/routine-vacuuming.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:31+00:00",
+   "sha256": "37a2ff4aeb18dca92e844e979f8222411042b5c0d7267db33c703da2544e91b2",
+   "bytes": 66223,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "indexes-types",
+   "url": "https://www.postgresql.org/docs/17/indexes-types.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:32+00:00",
+   "sha256": "bf9b324d4b46ae90d9e26c886236f957fe6d8071482b3ad00c560e7c88aefacd",
+   "bytes": 26164,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "transaction-iso",
+   "url": "https://www.postgresql.org/docs/17/transaction-iso.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:33+00:00",
+   "sha256": "2ce9a75a30a9b4c6139dcf06ca3f5d1035a6798c848a7f8b82cd26c46fe340bb",
+   "bytes": 47609,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "explicit-locking",
+   "url": "https://www.postgresql.org/docs/17/explicit-locking.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:33+00:00",
+   "sha256": "12f532a553cc2758a946734b0e37e804a916085e29676416ab1a451b2247103b",
+   "bytes": 46790,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "ddl-partitioning",
+   "url": "https://www.postgresql.org/docs/17/ddl-partitioning.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:34+00:00",
+   "sha256": "ecae66cc2260faced834e68bf8ddffe8549804c299ab2a609c151ee05e8e2fe6",
+   "bytes": 71656,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "using-explain",
+   "url": "https://www.postgresql.org/docs/17/using-explain.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:35+00:00",
+   "sha256": "d62a9df58133dca1d6998423c6deba57ae6852ab6ad6098579b24fb2d9440f4a",
+   "bytes": 63255,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "populate",
+   "url": "https://www.postgresql.org/docs/17/populate.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:35+00:00",
+   "sha256": "47a0f4476a28d6eb2948fbc831d1a0ed2eff886e925222fc75cf39b3bbb883ad",
+   "bytes": 31647,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "datatype-json",
+   "url": "https://www.postgresql.org/docs/17/datatype-json.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:36+00:00",
+   "sha256": "3ba85a872b379122500a5a3dee8056feb42097c040d38b15f9f958e2c227e71c",
+   "bytes": 60242,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "functions-json",
+   "url": "https://www.postgresql.org/docs/17/functions-json.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:37+00:00",
+   "sha256": "424fccac0b6d996458c2ad65d9dbbffdf9a26dda38eaad3511a780e4a644400c",
+   "bytes": 192825,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "errcodes-appendix",
+   "url": "https://www.postgresql.org/docs/17/errcodes-appendix.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:38+00:00",
+   "sha256": "d0c4e32b23b4965ad906219a2019ac1970159f3e476633f8cf353d96517c07b8",
+   "bytes": 65974,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "monitoring-stats",
+   "url": "https://www.postgresql.org/docs/17/monitoring-stats.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:38+00:00",
+   "sha256": "fc0b19633c6bb92357fc37c2835fa5d6a86cb6c1bb5402274522a1ac1559b7b6",
+   "bytes": 278567,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "view-pg-wait-events",
+   "url": "https://www.postgresql.org/docs/17/view-pg-wait-events.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:39+00:00",
+   "sha256": "991f34330c43f5cf2d228c380eadcc6367d07ae391879a7be2984edd9094abf0",
+   "bytes": 11546,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "pgstatstatements",
+   "url": "https://www.postgresql.org/docs/17/pgstatstatements.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:40+00:00",
+   "sha256": "152987b76071bc6f78d867a3fad95237f29914e11d668e9d782d0f87f6b0d0d2",
+   "bytes": 60901,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "wal-configuration",
+   "url": "https://www.postgresql.org/docs/17/wal-configuration.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:40+00:00",
+   "sha256": "fbdd2ffb2fc4e695f369882b3ddec93d4758b65c176f2da5f2d479d61e67bfd3",
+   "bytes": 37398,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "continuous-archiving",
+   "url": "https://www.postgresql.org/docs/17/continuous-archiving.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:41+00:00",
+   "sha256": "c37bc66cc3f40ad1fed53530b9fddeeae5cc1a3de61adc9df6f83892f75b5116",
+   "bytes": 75313,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "warm-standby",
+   "url": "https://www.postgresql.org/docs/17/warm-standby.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:42+00:00",
+   "sha256": "13c3dd80e1c57aa38d8b63349391b9764167d1ce954286afec7070c64737e4e4",
+   "bytes": 62727,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "hot-standby",
+   "url": "https://www.postgresql.org/docs/17/hot-standby.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:43+00:00",
+   "sha256": "885e10d7bc3443614ba9486e9b3f15b26586914b517326878864c1de4ea4e005",
+   "bytes": 51645,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "logical-replication-subscription",
+   "url": "https://www.postgresql.org/docs/17/logical-replication-subscription.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:43+00:00",
+   "sha256": "643273a554eaba95d8ea3b17693dec6bbd74581ffdf404434805fd3d6940b351",
+   "bytes": 31074,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "event-triggers",
+   "url": "https://www.postgresql.org/docs/17/event-triggers.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:44+00:00",
+   "sha256": "d93b7762bd3002757a0408577753342f02b8baeedb3ab5e780fa8f7bff0bff9c",
+   "bytes": 13736,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "app-pgbasebackup",
+   "url": "https://www.postgresql.org/docs/17/app-pgbasebackup.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:45+00:00",
+   "sha256": "82f739fc01d71f72edea38b29cdddcb26484a01f31afc95c20d807e5203c3b5d",
+   "bytes": 57342,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "app-pgcombinebackup",
+   "url": "https://www.postgresql.org/docs/17/app-pgcombinebackup.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:45+00:00",
+   "sha256": "dad748b759ee397dcf68ff29b1587826bd57b616027ef01973a2f0b711377147",
+   "bytes": 21658,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "app-pgdump",
+   "url": "https://www.postgresql.org/docs/17/app-pgdump.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:46+00:00",
+   "sha256": "b6867880adfac88e1ec3258942311cbf2eae6cd375a151d1aeff6b5a4aa0c4f6",
+   "bytes": 87161,
+   "release": "17.12"
+  },
+  {
+   "version": "17",
+   "page": "release-16",
+   "url": "https://www.postgresql.org/docs/17/release-16.html",
+   "status": 301,
+   "fetched_at": "2026-11-28T08:38:47+00:00",
+   "sha256": null
+  },
+  {
+   "version": "17",
+   "page": "release-17",
+   "url": "https://www.postgresql.org/docs/17/release-17.html",
+   "status": 200,
+   "fetched_at": "2026-11-28T08:38:47+00:00",
+   "sha256": "44d3ef75176ae5de5a66ba5fa2ce215fcc84e03e7098ee3e5688abda015b3a2e",
+   "bytes": 133431,
+   "release": "17.12"
+  }
+ ],
+ "manifest_hash": "39ccb4fb4f7c61d1",
+ "changes": {
+  "added": [],
+  "changed": [],
+  "removed": []
+ }
+}
