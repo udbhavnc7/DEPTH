@@ -62,3 +62,8 @@ def test_manifest_diff():
     docs = [{"version": "17", "page": "a", "sha256": "x"}, {"version": "17", "page": "b", "sha256": "NEW"},
             {"version": "17", "page": "c", "sha256": None}, {"version": "17", "page": "d", "sha256": "w"}]
     assert diff_documents(prev, docs) == {"added": ["17/d"], "changed": ["17/b"], "removed": ["17/c"]}
+
+
+def test_operators_with_hash_survive_cleaning():
+    from depth.corpus.parse import clean
+    assert clean("jsonb #>> text[] → text") == "jsonb #>> text[] → text"

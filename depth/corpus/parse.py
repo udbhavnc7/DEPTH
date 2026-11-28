@@ -41,7 +41,7 @@ class Section:
 
 
 def clean(text: str) -> str:
-    return WS.sub(" ", text.replace("\u00a0", " ")).replace(" #", "").strip()
+    return WS.sub(" ", text.replace("\u00a0", " ")).strip()
 
 
 def _title(sec: Tag) -> str:
