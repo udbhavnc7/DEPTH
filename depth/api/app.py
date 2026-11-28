@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from collections import Counter
 from typing import Optional
 
@@ -42,13 +43,16 @@ class AskRequest(BaseModel):
 
 class EvalRequest(BaseModel):
     split: str = "test"
-    methods: list[str] = Field(default_factory=lambda: ["bm25", "dense", "hybrid"])
-    limit: Optional[int] = None
+    methods: list[str] = Field(default_factory=lambda: ["bm25", "dense", "hybrid"], min_length=1, max_length=len(METHODS))
+    limit: Optional[int] = Field(None, ge=1, le=200)
 
 
 class SaveRequest(BaseModel):
     trace_id: str
     note: str = ""
+
+
+_eval_lock = threading.Lock()
 
 
 def _engine():
@@ -118,7 +122,15 @@ def run_eval(req: EvalRequest):
     bad = [m for m in req.methods if m not in METHODS]
     if bad:
         raise HTTPException(400, f"unknown methods {bad}")
-    return evaluate(_engine(), split=req.split, methods=req.methods, limit=req.limit, save=False)
+    if req.split not in ("dev", "test", "all"):
+        raise HTTPException(400, "split must be dev, test or all")
+    if not _eval_lock.acquire(blocking=False):
+        raise HTTPException(409, "an evaluation is already running")
+    try:
+        return evaluate(_engine(), split=req.split, methods=list(dict.fromkeys(req.methods)), limit=req.limit,
+                        save=False, answers=False)
+    finally:
+        _eval_lock.release()
 
 
 @app.get("/api/eval/report")
