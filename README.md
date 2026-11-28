@@ -71,7 +71,8 @@ The UI needs Node ≥ 20.19.
 `eval/questions_src.py` is the human-authored source for the questions. Each question has a version
 and a set of relevant sections, graded **2** (directly answers) or **1** (partially relevant).
 `python eval/questions_src.py` checks every anchor against the chunk store and writes
-`eval/questions.jsonl`.
+`eval/questions.jsonl`. Questions that share a judged section or a primary page are grouped, and
+each group goes entirely to dev or entirely to test, so no judged section is used for both.
 
 | Category | n | What it tests |
 |---|---|---|
@@ -108,6 +109,10 @@ held-out **test** split. See [`reports/benchmark.md`](reports/benchmark.md).
   verbatim in the evidence. The threshold is calibrated for balanced accuracy on dev.
 - **Extractive generation** keeps answers grounded but sometimes terse. A hosted LLM is deliberately
   not used, so no documents leave the machine.
+- **Safe rebuilds.** `depth build` writes chunks, BM25, dense vectors and `meta.json` into
+  `index_store.tmp/` and swaps the directory in at the end. The engine checks a chunk digest and
+  artifact sizes on load, and a running server reloads when the index changes. Embeddings are
+  cached per model in `data/embedding_cache/`, keyed by a hash of the full passage text.
 - **Incremental refresh.** `depth refresh` compares each snapshot's SHA-256 with the manifest and
   reports added, changed and removed pages. It rebuilds only when the manifest changed; `meta.json`
   records the chunk diff and how many chunks were actually re-embedded.
