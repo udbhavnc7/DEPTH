@@ -77,8 +77,9 @@ def chunk_section(sec: Section, url_template: str, max_words: int = MAX_WORDS) -
     return chunks
 
 
-def build_chunks(log=print) -> list[Chunk]:
-    manifest = json.loads(config.MANIFEST_PATH.read_text())
+def build_chunks(log=print, manifest: dict | None = None) -> list[Chunk]:
+    if manifest is None:
+        manifest = json.loads(config.MANIFEST_PATH.read_text())
     chunks: list[Chunk] = []
     seen: dict[tuple[str, str], str] = {}
     dupes = 0

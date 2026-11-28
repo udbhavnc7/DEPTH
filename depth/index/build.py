@@ -23,8 +23,10 @@ def digest(chunks) -> str:
 
 def build_index(rechunk: bool = True, log=print) -> dict:
     t0 = time.perf_counter()
+    # Read the manifest once so the index is stamped with the snapshot it was actually built from.
+    manifest = json.loads(config.MANIFEST_PATH.read_text())
     previous = {c.id: c.hash for c in load_chunks()} if config.CHUNKS_PATH.exists() else {}
-    chunks = build_chunks(log=log) if rechunk else load_chunks()
+    chunks = build_chunks(log=log, manifest=manifest) if rechunk else load_chunks()
     current = {c.id: c.hash for c in chunks}
     chunk_changes = {
         "added": sum(1 for i in current if i not in previous),
@@ -49,7 +51,6 @@ def build_index(rechunk: bool = True, log=print) -> dict:
     dense.build(passages, [passage_hash(p) for p in passages], cache_path=cache_path_for(dense.model_name), log=log)
     dense.save(out)
     t3 = time.perf_counter()
-    manifest = json.loads(config.MANIFEST_PATH.read_text())
     chunk_digest = digest(chunks)
     meta = {
         "index_version": f"{manifest['manifest_hash'][:8]}-{chunk_digest}",
