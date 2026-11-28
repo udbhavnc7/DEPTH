@@ -43,11 +43,26 @@ def fetch_all(delay: float = 0.4, force: bool = False, log=print) -> dict:
     for version, page, url in allowed_urls(allowlist):
         raw_path = config.RAW_DIR / version / f"{page}.html"
         prev = prev_docs.get((version, page))
-        if (not force and prev and prev.get("sha256") and raw_path.exists()
-                and hashlib.sha256(raw_path.read_bytes()).hexdigest() == prev["sha256"]):
+        prev_valid = bool(prev and prev.get("sha256") and raw_path.exists()
+                          and hashlib.sha256(raw_path.read_bytes()).hexdigest() == prev["sha256"])
+        if not force and prev_valid:
             docs.append(prev)
             continue
-        resp = session.get(url, allow_redirects=False, timeout=30)
+        try:
+            resp = session.get(url, allow_redirects=False, timeout=30)
+            transient = resp.status_code == 429 or resp.status_code >= 500
+            reason = f"HTTP {resp.status_code}"
+        except requests.RequestException as exc:
+            resp, transient, reason = None, True, type(exc).__name__
+        if transient:
+            # A temporary server/network failure is not evidence the page was removed.
+            if prev_valid:
+                log(f"  kept previous snapshot of {version}/{page}: {reason}")
+                docs.append(prev)
+                time.sleep(delay)
+                continue
+            if resp is None:
+                raise RuntimeError(f"could not fetch {url}: {reason}")
         entry = {"version": version, "page": page, "url": url, "status": resp.status_code,
                  "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         if resp.status_code == 200:

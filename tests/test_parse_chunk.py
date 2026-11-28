@@ -75,3 +75,35 @@ def test_split_units_keeps_code_with_blank_lines():
     units = split_units(text)
     assert ("code", "```\nSELECT 1;\n\nSELECT 2;\n```") in units
     assert [k for k, _ in units] == ["text", "code", "text"]
+
+
+def test_fetch_keeps_previous_snapshot_on_transient_error(tmp_path, monkeypatch):
+    import hashlib
+    import json
+
+    from depth import config
+    from depth.corpus import fetch
+
+    allowlist = config.load_allowlist()
+    version, page, url = fetch.allowed_urls(allowlist)[0]
+    raw = tmp_path / "raw"
+    (raw / version).mkdir(parents=True)
+    body = b"<html>PostgreSQL 16.1 Documentation</html>"
+    (raw / version / f"{page}.html").write_bytes(body)
+    prev = {"version": version, "page": page, "url": url, "status": 200,
+            "sha256": hashlib.sha256(body).hexdigest(), "bytes": len(body)}
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"documents": [prev]}))
+    monkeypatch.setattr(config, "RAW_DIR", raw)
+    monkeypatch.setattr(config, "MANIFEST_PATH", manifest)
+    monkeypatch.setattr(fetch, "allowed_urls", lambda a: [(version, page, url)])
+
+    class Resp:
+        status_code = 503
+        content = b""
+        text = ""
+
+    monkeypatch.setattr(fetch.requests.Session, "get", lambda self, *a, **k: Resp())
+    m = fetch.fetch_all(delay=0, force=True, log=lambda s: None)
+    assert m["documents"] == [prev]
+    assert m["changes"]["removed"] == []
