@@ -166,5 +166,7 @@ if config.UI_DIST.exists():
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
-        f = config.UI_DIST / path
-        return FileResponse(f if path and f.is_file() else config.UI_DIST / "index.html")
+        root = config.UI_DIST.resolve()
+        f = (root / path).resolve()
+        inside = f.is_relative_to(root)
+        return FileResponse(f if path and inside and f.is_file() else root / "index.html")
