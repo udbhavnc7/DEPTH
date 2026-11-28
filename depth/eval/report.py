@@ -90,7 +90,8 @@ def render(report: dict | None = None) -> None:
                   "citation_recall",
                   "citations_resolve_rate", "citations_verified_rate", "wrong_version_citations",
                   "answer_expect_accuracy"):
-            lines.append(f"| {k} | {a[k]} |")
+            n = f" (n={a['answer_expect_n']})" if k == "answer_expect_accuracy" else ""
+            lines.append(f"| {k} | {a[k]}{n} |")
         lines.append(f"| gold-evidence upper bound (expect accuracy) | {a['gold_evidence_upper_bound']['answer_expect_accuracy']} |")
         lines.append(f"| end-to-end latency p50 / p95 ms | {a['latency_ms']['p50']} / {a['latency_ms']['p95']} |")
         lines.append(f"| generation latency p50 / p95 ms | {a['generation_ms']['p50']} / {a['generation_ms']['p95']} |")

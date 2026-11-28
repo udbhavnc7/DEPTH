@@ -1,6 +1,6 @@
 {
- "rrf_k": 5,
- "candidate_depth": 100,
+ "rrf_k": 100,
+ "candidate_depth": 50,
  "route_weights": {
   "hybrid": {
    "bm25": 1.0,
@@ -8,20 +8,20 @@
   },
   "lexical": {
    "bm25": 1.0,
-   "dense": 0.75
+   "dense": 0.5
   },
   "semantic": {
    "dense": 1.0,
-   "bm25": 0.5
+   "bm25": 0.25
   }
  },
  "rerank_n": 10,
  "abstain_threshold": -1.305,
  "abstain_calibration": {
-  "dev_answerable": 39,
+  "dev_answerable": 43,
   "dev_negative": 3,
   "max_false_abstention": 0.15,
-  "dev_false_abstention": 0.0256,
+  "dev_false_abstention": 0.0465,
   "dev_negative_recall": 0.6667
  },
  "answer_secondary_margin": 0.5,
