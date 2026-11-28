@@ -1,0 +1,56 @@
+from depth.corpus.chunk import chunk_section
+from depth.corpus.fetch import is_allowed
+from depth.corpus.parse import parse_html
+
+HTML = """<html><head><title>PostgreSQL: Documentation: 17: 19.3. Connections</title></head><body>
+<div id="docContent"><div class="navheader">nav</div>
+<div class="sect1" id="RUNTIME-CONFIG-CONNECTION"><div class="titlepage"><h2 class="title">19.3. Connections</h2></div>
+<p>Intro paragraph about connection settings for the server.</p>
+<div class="variablelist"><dl class="variablelist">
+<dt id="GUC-MAX-CONNECTIONS"><span class="term"><code class="varname">max_connections</code> (<code>integer</code>)</span></dt>
+<dd><p>Determines the maximum number of concurrent connections. The default is typically 100 connections.</p></dd>
+</dl></div>
+<div class="refsect1" id="id-1.2.3"><h2>Examples</h2><pre class="programlisting">SELECT 1;
+SELECT 2;</pre></div>
+<div class="table" id="T1"><p class="title">Table 1. Codes</p><table><tr><td colspan="2">Class 40 — Transaction Rollback</td></tr>
+<tr><td>40P01</td><td>deadlock_detected</td></tr></table></div>
+</div></div></body></html>"""
+
+
+def test_parse_structure():
+    secs = {s.anchor: s for s in parse_html(HTML, "runtime-config-connection", "17")}
+    guc = secs["GUC-MAX-CONNECTIONS"]
+    assert guc.heading == ["19.3. Connections", "max_connections (integer)"]
+    assert "default is typically 100" in " ".join(u.text for u in guc.units)
+    ex = secs["RUNTIME-CONFIG-CONNECTION::EXAMPLES"]  # generated ids replaced by stable slugs
+    assert ex.url_anchor == "id-1.2.3"
+    assert ex.units[0].kind == "code" and "SELECT 2;" in ex.units[0].text
+    rows = [s for a, s in secs.items() if a.startswith("T1::CLASS-40")]
+    assert rows and rows[0].units[0].text == "40P01 | deadlock_detected"
+    assert all("nav" not in u.text for s in secs.values() for u in s.units)
+
+
+def test_chunks_keep_code_blocks_whole_and_offsets():
+    secs = parse_html(HTML, "runtime-config-connection", "17")
+    tmpl = "https://www.postgresql.org/docs/{version}/{page}.html"
+    for s in secs:
+        for c in chunk_section(s, tmpl, max_words=8):
+            assert c.text.count("```") % 2 == 0
+            assert c.doc_url.startswith("https://www.postgresql.org/docs/17/runtime-config-connection.html")
+            assert c.offsets[1] - c.offsets[0] == len(c.text)
+
+
+def test_long_code_block_split_on_lines():
+    from depth.corpus.parse import Section, Unit
+    code = "\n".join(f"SELECT {i} FROM t;" for i in range(200))
+    sec = Section("p", "17", "A", "A", ["H"], [Unit("code", code)])
+    chunks = chunk_section(sec, "https://x/{version}/{page}.html", max_words=50)
+    assert len(chunks) > 1
+    assert all(c.text.startswith("```") and c.text.endswith("```") for c in chunks)
+
+
+def test_allowlist_rejects_other_urls():
+    al = {"url_template": "https://www.postgresql.org/docs/{version}/{page}.html", "versions": ["17"], "pages": ["sql-copy"]}
+    assert is_allowed("https://www.postgresql.org/docs/17/sql-copy.html", al)
+    assert not is_allowed("https://www.postgresql.org/docs/17/sql-drop.html", al)
+    assert not is_allowed("https://evil.example/docs/17/sql-copy.html", al)

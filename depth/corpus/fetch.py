@@ -1,0 +1,78 @@
+"""Allowlisted documentation fetcher. Only URLs built from the allowlist template are requested,
+redirects are never followed, and every snapshot is recorded with its SHA-256 in the manifest."""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import time
+from datetime import datetime, timezone
+
+import requests
+
+from depth import config
+
+USER_AGENT = "DEPTH-research-crawler/0.1 (+offline evaluation of documentation retrieval)"
+
+
+def allowed_urls(allowlist: dict) -> list[tuple[str, str, str]]:
+    return [
+        (v, p, allowlist["url_template"].format(version=v, page=p))
+        for v in allowlist["versions"]
+        for p in allowlist["pages"]
+    ]
+
+
+def is_allowed(url: str, allowlist: dict) -> bool:
+    return url in {u for _, _, u in allowed_urls(allowlist)}
+
+
+def _release_label(html: str) -> str | None:
+    m = re.search(r"PostgreSQL (\d+(?:\.\d+)?) Documentation", html)
+    return m.group(1) if m else None
+
+
+def fetch_all(delay: float = 0.4, force: bool = False, log=print) -> dict:
+    allowlist = config.load_allowlist()
+    previous = json.loads(config.MANIFEST_PATH.read_text()) if config.MANIFEST_PATH.exists() else {}
+    prev_docs = {(d["version"], d["page"]): d for d in previous.get("documents", [])}
+    session = requests.Session()
+    session.headers["User-Agent"] = USER_AGENT
+    docs = []
+    for version, page, url in allowed_urls(allowlist):
+        raw_path = config.RAW_DIR / version / f"{page}.html"
+        if raw_path.exists() and not force and (version, page) in prev_docs:
+            docs.append(prev_docs[(version, page)])
+            continue
+        resp = session.get(url, allow_redirects=False, timeout=30)
+        entry = {"version": version, "page": page, "url": url, "status": resp.status_code,
+                 "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        if resp.status_code == 200:
+            raw_path.parent.mkdir(parents=True, exist_ok=True)
+            raw_path.write_bytes(resp.content)
+            entry["sha256"] = hashlib.sha256(resp.content).hexdigest()
+            entry["bytes"] = len(resp.content)
+            entry["release"] = _release_label(resp.text)
+            log(f"  fetched {version}/{page} ({len(resp.content)//1024} KiB)")
+        else:
+            entry["sha256"] = None
+            log(f"  skipped {version}/{page}: HTTP {resp.status_code}")
+        docs.append(entry)
+        time.sleep(delay)
+    manifest = {
+        "source": allowlist["source"],
+        "license": allowlist["license"],
+        "url_template": allowlist["url_template"],
+        "versions": allowlist["versions"],
+        "documents": docs,
+    }
+    manifest["manifest_hash"] = manifest_hash(manifest)
+    config.MANIFEST_PATH.write_text(json.dumps(manifest, indent=1) + "\n")
+    return manifest
+
+
+def manifest_hash(manifest: dict) -> str:
+    h = hashlib.sha256()
+    for d in sorted(manifest["documents"], key=lambda d: (d["version"], d["page"])):
+        h.update(f"{d['version']}|{d['page']}|{d.get('sha256')}\n".encode())
+    return h.hexdigest()[:16]

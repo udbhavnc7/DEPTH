@@ -1,0 +1,24 @@
+{
+  "source": "postgresql",
+  "title": "PostgreSQL Documentation",
+  "license": "PostgreSQL Documentation is released under the PostgreSQL License (https://www.postgresql.org/about/licence/).",
+  "url_template": "https://www.postgresql.org/docs/{version}/{page}.html",
+  "versions": ["16", "17"],
+  "pages": [
+    "runtime-config-file-locations", "runtime-config-connection", "runtime-config-resource",
+    "runtime-config-wal", "runtime-config-replication", "runtime-config-query",
+    "runtime-config-logging", "runtime-config-statistics", "runtime-config-autovacuum",
+    "runtime-config-client", "runtime-config-locks", "runtime-config-compatible",
+    "runtime-config-error-handling", "runtime-config-preset", "runtime-config-developer",
+    "kernel-resources", "auth-pg-hba-conf", "auth-password", "libpq-connect",
+    "sql-createtable", "sql-altertable", "sql-createindex", "sql-vacuum", "sql-copy",
+    "sql-explain", "sql-merge", "sql-altersystem", "sql-createsubscription",
+    "routine-vacuuming", "indexes-types", "transaction-iso", "explicit-locking",
+    "ddl-partitioning", "using-explain", "populate", "datatype-json", "functions-json",
+    "errcodes-appendix", "monitoring-stats", "view-pg-wait-events", "pgstatstatements",
+    "wal-configuration", "continuous-archiving", "warm-standby", "hot-standby",
+    "logical-replication-subscription", "event-triggers",
+    "app-pgbasebackup", "app-pgcombinebackup", "app-pgdump",
+    "release-16", "release-17"
+  ]
+}
