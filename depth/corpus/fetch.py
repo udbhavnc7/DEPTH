@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import time
 from datetime import datetime, timezone
@@ -41,15 +42,19 @@ def fetch_all(delay: float = 0.4, force: bool = False, log=print) -> dict:
     docs = []
     for version, page, url in allowed_urls(allowlist):
         raw_path = config.RAW_DIR / version / f"{page}.html"
-        if raw_path.exists() and not force and (version, page) in prev_docs:
-            docs.append(prev_docs[(version, page)])
+        prev = prev_docs.get((version, page))
+        if (not force and prev and prev.get("sha256") and raw_path.exists()
+                and hashlib.sha256(raw_path.read_bytes()).hexdigest() == prev["sha256"]):
+            docs.append(prev)
             continue
         resp = session.get(url, allow_redirects=False, timeout=30)
         entry = {"version": version, "page": page, "url": url, "status": resp.status_code,
                  "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         if resp.status_code == 200:
             raw_path.parent.mkdir(parents=True, exist_ok=True)
-            raw_path.write_bytes(resp.content)
+            tmp = raw_path.with_suffix(".part")
+            tmp.write_bytes(resp.content)
+            os.replace(tmp, raw_path)
             entry["sha256"] = hashlib.sha256(resp.content).hexdigest()
             entry["bytes"] = len(resp.content)
             entry["release"] = _release_label(resp.text)
