@@ -3,6 +3,7 @@ Serves the built React UI from ui/dist at /."""
 from __future__ import annotations
 
 import json
+import os
 from collections import Counter
 from typing import Optional
 
@@ -19,7 +20,10 @@ from depth.retrieval.engine import BASELINE_LABELS, METHODS, get_engine
 
 app = FastAPI(title="DEPTH", version="0.1.0",
               description="Version-aware hybrid retrieval and RAG engine for PostgreSQL docs")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+# The built UI is same-origin; only the local Vite dev server needs CORS. Override with DEPTH_CORS_ORIGINS.
+CORS_ORIGINS = os.environ.get("DEPTH_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+app.add_middleware(CORSMiddleware, allow_origins=[o for o in CORS_ORIGINS if o], allow_methods=["GET", "POST"],
+                   allow_headers=["Content-Type"])
 
 
 class SearchRequest(BaseModel):
