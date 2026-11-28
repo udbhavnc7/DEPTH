@@ -67,3 +67,11 @@ def test_manifest_diff():
 def test_operators_with_hash_survive_cleaning():
     from depth.corpus.parse import clean
     assert clean("jsonb #>> text[] → text") == "jsonb #>> text[] → text"
+
+
+def test_split_units_keeps_code_with_blank_lines():
+    from depth.generation.answer import split_units
+    text = "Intro sentence here today.\n\n```\nSELECT 1;\n\nSELECT 2;\n```\n\nAfter the code block now."
+    units = split_units(text)
+    assert ("code", "```\nSELECT 1;\n\nSELECT 2;\n```") in units
+    assert [k for k, _ in units] == ["text", "code", "text"]

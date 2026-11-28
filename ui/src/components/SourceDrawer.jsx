@@ -14,8 +14,15 @@ function Highlight({ text, quote }) {
   )
 }
 
+function blocks(text) {
+  // Fenced code blocks may contain blank lines, so split them out before splitting paragraphs.
+  return text.split(/(```\n[\s\S]*?\n```)/).flatMap((part) =>
+    part.startsWith('```') ? [part] : part.split('\n\n').filter((p) => p.trim()),
+  )
+}
+
 function ChunkText({ text, quote }) {
-  return text.split('\n\n').map((block, i) =>
+  return blocks(text).map((block, i) =>
     block.startsWith('```') ? (
       <pre key={i}>
         <Highlight text={block.replace(/^```\n?|\n?```$/g, '')} quote={quote} />

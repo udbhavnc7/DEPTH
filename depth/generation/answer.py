@@ -26,13 +26,24 @@ SYNTAX_HINT = re.compile(r"\b(syntax|example|command|how do i (write|run|use)|st
 DEFAULT_HINT = re.compile(r"\bdefault", re.I)
 
 
+FENCE = re.compile(r"```\n.*?\n```", re.S)
+
+
+def blocks(text: str) -> list[tuple[str, str]]:
+    """Split chunk text into fenced code blocks (kept whole, even with blank lines) and paragraphs."""
+    out, pos = [], 0
+    for m in FENCE.finditer(text):
+        out.extend(("text", p.strip()) for p in text[pos:m.start()].split("\n\n") if p.strip())
+        out.append(("code", m.group(0)))
+        pos = m.end()
+    out.extend(("text", p.strip()) for p in text[pos:].split("\n\n") if p.strip())
+    return out
+
+
 def split_units(text: str) -> list[tuple[str, str]]:
     units = []
-    for block in text.split("\n\n"):
-        block = block.strip()
-        if not block:
-            continue
-        if block.startswith("```"):
+    for kind, block in blocks(text):
+        if kind == "code":
             units.append(("code", block))
             continue
         parts, buf = [], ""
