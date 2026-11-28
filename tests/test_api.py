@@ -24,6 +24,9 @@ def test_search_and_trace_and_chunk(client):
     assert client.get(f"/api/traces/{d['trace_id']}").status_code == 200
     c = client.get("/api/chunks/" + quote(hits[0]["chunk_id"], safe="")).json()
     assert c["chunk"]["id"] == hits[0]["chunk_id"]
+    path = "/api/chunks/" + quote(hits[0]["chunk_id"], safe="")
+    assert client.get(path, params={"hash": c["chunk"]["hash"]}).status_code == 200
+    assert client.get(path, params={"hash": "stale"}).status_code == 409
     assert client.post("/api/saved", json={"trace_id": d["trace_id"]}).status_code == 200
 
 

@@ -38,7 +38,7 @@ function Answer({ r, onOpenSource }) {
           ) : (
             <p key={i}>
               {s.text}{' '}
-              <button className="cite" onClick={() => onOpenSource({ id: r.citations[s.cite - 1].chunk_id, quote: s.text })}>[{s.cite}]</button>
+              <button className="cite" onClick={() => onOpenSource({ id: r.citations[s.cite - 1].chunk_id, hash: r.citations[s.cite - 1].hash, quote: s.text })}>[{s.cite}]</button>
             </p>
           ),
         )}
@@ -48,7 +48,7 @@ function Answer({ r, onOpenSource }) {
           <li key={c.n}>
             <span className="n">[{c.n}]</span>
             <VersionBadge version={c.version} />
-            <button className="link" onClick={() => onOpenSource({ id: c.chunk_id, quote: c.quote })}><Heading heading={c.heading} /></button>
+            <button className="link" onClick={() => onOpenSource({ id: c.chunk_id, hash: c.hash, quote: c.quote })}><Heading heading={c.heading} /></button>
             <a href={c.url} target="_blank" rel="noreferrer" className="ext">postgresql.org ↗</a>
             <code className="hash">#{c.hash}</code>
           </li>

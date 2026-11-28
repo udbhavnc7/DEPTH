@@ -142,11 +142,13 @@ def eval_report():
 
 
 @app.get("/api/chunks/{chunk_id:path}")
-def get_chunk(chunk_id: str):
+def get_chunk(chunk_id: str, hash: Optional[str] = None):
     e = _engine()
     if chunk_id not in e.by_id:
         raise HTTPException(404, "unknown chunk")
     c = e.chunk(chunk_id)
+    if hash and hash != c.hash:
+        raise HTTPException(409, "source passage changed since this answer was produced; re-run the question")
     i = e.by_id[chunk_id]
     section = [x.to_dict() for x in e.chunks if x.version == c.version and x.page == c.page and x.anchor == c.anchor]
     other = [x.id for x in e.chunks if x.version != c.version and x.page == c.page and x.anchor == c.anchor]

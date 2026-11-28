@@ -35,12 +35,12 @@ function ChunkText({ text, quote }) {
   )
 }
 
-export default function SourceDrawer({ id, quote, onClose, onNavigate }) {
+export default function SourceDrawer({ id, hash, quote, onClose, onNavigate }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   useEffect(() => {
-    api.chunk(id).then(setData).catch((e) => setError(e.message))
-  }, [id])
+    api.chunk(id, hash).then(setData).catch((e) => setError(e.message))
+  }, [id, hash])
 
   return (
     <div className="drawer-backdrop" onClick={onClose}>

@@ -65,7 +65,7 @@ export default function App() {
         {tab === 'corpus' && <CorpusView corpora={corpora} />}
         {tab === 'bench' && <BenchView />}
       </main>
-      {source && <SourceDrawer key={source.id} {...source} onClose={() => setSource(null)} onNavigate={(id) => setSource({ ...source, id })} />}
+      {source && <SourceDrawer key={source.id} {...source} onClose={() => setSource(null)} onNavigate={(id) => setSource({ ...source, id, hash: undefined })} />}
     </div>
   )
 }
