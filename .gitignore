@@ -6,3 +6,5 @@ data/
 index_store/
 ui/node_modules/
 ui/dist/
+index_store.tmp/
+index_store.old/
