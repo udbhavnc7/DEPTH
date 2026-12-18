@@ -1,0 +1,25 @@
+[package]
+name = "depth_api"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[features]
+default = []
+fastembed-onnx = ["depth_retrieval/fastembed-onnx"]
+
+[dependencies]
+axum = "0.8"
+depth_answer = { path = "../../crates/answer" }
+depth_index = { path = "../../crates/index" }
+depth_ingest = { path = "../../crates/ingest" }
+depth_lua_host = { path = "../../crates/lua-host" }
+depth_protocol = { path = "../../crates/protocol" }
+depth_retrieval = { path = "../../crates/retrieval" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }

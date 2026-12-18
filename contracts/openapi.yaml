@@ -1,0 +1,512 @@
+openapi: 3.1.0
+info:
+  title: DEPTH service proposal
+  version: 1.0.0
+  description: Proposed interface. Use the private listener only for evaluation.
+servers:
+- url: https://api.depth.example
+paths:
+  /v1/corpora:
+    get:
+      operationId: getCatalog
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Catalog'
+        default:
+          description: Request failed. See engineering/ERROR_HANDLING.md
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/search:
+    post:
+      operationId: searchPassages
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Results'
+        default:
+          description: Request failed. See engineering/ERROR_HANDLING.md
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Query'
+  /v1/ask:
+    post:
+      operationId: explainEvidence
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Answer'
+        default:
+          description: Request failed. See engineering/ERROR_HANDLING.md
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Query'
+  /v1/eval:
+    post:
+      operationId: queueEvaluation
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        default:
+          description: Request failed. See engineering/ERROR_HANDLING.md
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Evaluation'
+      servers:
+      - url: https://ops.depth.example
+      security:
+      - operator: []
+      description: Private operations listener only. Reject arbitrary paths or user
+        code.
+components:
+  schemas:
+    Scope:
+      type: object
+      properties:
+        product:
+          type: string
+          enum:
+          - postgresql
+        major:
+          type: string
+          enum:
+          - '16'
+          - '17'
+        snapshot:
+          type: string
+          pattern: ^[A-Za-z0-9_.-]{1,100}$
+      required:
+      - product
+      - major
+      - snapshot
+      additionalProperties: false
+    CatalogEntry:
+      type: object
+      properties:
+        scope:
+          $ref: '#/components/schemas/Scope'
+        captured_at:
+          type: string
+          format: date-time
+        state:
+          type: string
+          enum:
+          - ready
+          - stale
+          - retired
+        coverage:
+          type: string
+          minLength: 1
+          maxLength: 256
+        manifest_sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+      required:
+      - scope
+      - captured_at
+      - state
+      - coverage
+      - manifest_sha256
+      additionalProperties: false
+    Catalog:
+      type: object
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogEntry'
+          minItems: 0
+          maxItems: 32
+      required:
+      - entries
+      additionalProperties: false
+    Query:
+      type: object
+      properties:
+        scope:
+          $ref: '#/components/schemas/Scope'
+        mode:
+          type: string
+          enum:
+          - text
+          - sqlstate
+        text:
+          type: string
+          minLength: 1
+          maxLength: 512
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 10
+        trace:
+          type: boolean
+      required:
+      - scope
+      - mode
+      - text
+      - limit
+      - trace
+      additionalProperties: false
+      allOf:
+      - if:
+          properties:
+            mode:
+              const: sqlstate
+        then:
+          properties:
+            text:
+              pattern: ^[0-9A-Z]{5}$
+    Trace:
+      type: object
+      properties:
+        lexical_rank:
+          anyOf:
+          - type: integer
+            minimum: 1
+          - type: 'null'
+        dense_rank:
+          anyOf:
+          - type: integer
+            minimum: 1
+          - type: 'null'
+        k:
+          type: integer
+          minimum: 1
+        lexical_part:
+          type: number
+          minimum: 0
+        dense_part:
+          type: number
+          minimum: 0
+        rule:
+          type: string
+          pattern: ^[A-Za-z0-9_.-]{1,100}$
+      required:
+      - lexical_rank
+      - dense_rank
+      - k
+      - lexical_part
+      - dense_part
+      - rule
+      additionalProperties: false
+    Hit:
+      type: object
+      properties:
+        chunk_id:
+          type: string
+          pattern: ^[A-Za-z0-9_.-]{1,100}$
+        rank:
+          type: integer
+          minimum: 1
+        heading:
+          type: string
+          minLength: 1
+          maxLength: 512
+        url:
+          type: string
+          format: uri
+          pattern: ^https://www\.postgresql\.org/docs/(16|17)/[a-z0-9_-]+\.html(#[a-zA-Z0-9_.:-]+)?$
+        excerpt:
+          type: string
+          minLength: 1
+          maxLength: 4096
+        start_byte:
+          type: integer
+          minimum: 0
+        end_byte:
+          type: integer
+          minimum: 1
+        chunk_sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        trace:
+          anyOf:
+          - $ref: '#/components/schemas/Trace'
+          - type: 'null'
+      required:
+      - chunk_id
+      - rank
+      - heading
+      - url
+      - excerpt
+      - start_byte
+      - end_byte
+      - chunk_sha256
+      - trace
+      additionalProperties: false
+    Timing:
+      type: object
+      properties:
+        lexical_ms:
+          anyOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+        dense_ms:
+          anyOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+        fusion_ms:
+          type: integer
+          minimum: 0
+        retrieval_ms:
+          type: integer
+          minimum: 0
+        generation_ms:
+          anyOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+      required:
+      - lexical_ms
+      - dense_ms
+      - fusion_ms
+      - retrieval_ms
+      - generation_ms
+      additionalProperties: false
+    Finding:
+      type: object
+      properties:
+        predicate:
+          type: string
+          pattern: ^[A-Za-z0-9_.-]{1,100}$
+        value:
+          type: string
+          enum:
+          - supported
+          - unsupported
+          - defined
+        label:
+          type: string
+          minLength: 1
+          maxLength: 256
+        evidence:
+          type: array
+          items:
+            type: string
+            pattern: ^[A-Za-z0-9_.-]{1,100}$
+          minItems: 1
+          maxItems: 5
+      required:
+      - predicate
+      - value
+      - label
+      - evidence
+      additionalProperties: false
+    Results:
+      type: object
+      properties:
+        request_id:
+          type: string
+          pattern: ^[A-Za-z0-9_.-]{1,100}$
+        scope:
+          $ref: '#/components/schemas/Scope'
+        captured_at:
+          type: string
+          format: date-time
+        method:
+          type: string
+          enum:
+          - lexical
+          - dense
+          - rrf
+          - direct
+        outcome:
+          type: string
+          enum:
+          - matches
+          - insufficient
+          - conflict
+          - clarify
+        warning:
+          anyOf:
+          - type: string
+            enum:
+            - lexical_only
+            - dense_only
+            - stale
+            - empty_index
+          - type: 'null'
+        hits:
+          type: array
+          items:
+            $ref: '#/components/schemas/Hit'
+          minItems: 0
+          maxItems: 10
+        finding:
+          anyOf:
+          - $ref: '#/components/schemas/Finding'
+          - type: 'null'
+        timing:
+          $ref: '#/components/schemas/Timing'
+      required:
+      - request_id
+      - scope
+      - captured_at
+      - method
+      - outcome
+      - warning
+      - hits
+      - finding
+      - timing
+      additionalProperties: false
+    Claim:
+      type: object
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 600
+        evidence:
+          type: array
+          items:
+            type: string
+            pattern: ^[A-Za-z0-9_.-]{1,100}$
+          minItems: 1
+          maxItems: 5
+      required:
+      - text
+      - evidence
+      additionalProperties: false
+    Answer:
+      type: object
+      properties:
+        results:
+          $ref: '#/components/schemas/Results'
+        status:
+          type: string
+          enum:
+          - grounded
+          - abstained
+          - unavailable
+        claims:
+          type: array
+          items:
+            $ref: '#/components/schemas/Claim'
+          minItems: 0
+          maxItems: 6
+      required:
+      - results
+      - status
+      - claims
+      additionalProperties: false
+      allOf:
+      - if:
+          properties:
+            status:
+              const: grounded
+        then:
+          properties:
+            claims:
+              minItems: 1
+        else:
+          properties:
+            claims:
+              maxItems: 0
+    Error:
+      type: object
+      properties:
+        request_id:
+          type: string
+          pattern: ^[A-Za-z0-9_.-]{1,100}$
+        code:
+          type: string
+          enum:
+          - invalid_input
+          - scope_required
+          - scope_conflict
+          - unknown_release
+          - snapshot_retired
+          - rate_limited
+          - unavailable
+          - forbidden
+          - unauthorized
+          - internal
+          - too_large
+        message:
+          type: string
+          minLength: 1
+          maxLength: 256
+        retryable:
+          type: boolean
+      required:
+      - request_id
+      - code
+      - message
+      - retryable
+      additionalProperties: false
+    Evaluation:
+      type: object
+      properties:
+        manifest_id:
+          type: string
+          pattern: ^[A-Za-z0-9_.-]{1,100}$
+        judgments_id:
+          type: string
+          pattern: ^[A-Za-z0-9_.-]{1,100}$
+        configuration_id:
+          type: string
+          pattern: ^[A-Za-z0-9_.-]{1,100}$
+      required:
+      - manifest_id
+      - judgments_id
+      - configuration_id
+      additionalProperties: false
+    Job:
+      type: object
+      properties:
+        job_id:
+          type: string
+          pattern: ^[A-Za-z0-9_.-]{1,100}$
+        state:
+          type: string
+          enum:
+          - queued
+          - running
+          - complete
+          - failed
+      required:
+      - job_id
+      - state
+      additionalProperties: false
+  securitySchemes:
+    operator:
+      type: http
+      scheme: bearer

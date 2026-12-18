@@ -1,0 +1,26 @@
+{
+  "entries": [
+    {
+      "scope": {
+        "product": "postgresql",
+        "major": "16",
+        "snapshot": "pg16-fixture"
+      },
+      "captured_at": "2026-12-18T00:00:00Z",
+      "state": "ready",
+      "coverage": "Illustrative fixture only",
+      "manifest_sha256": "1616161616161616161616161616161616161616161616161616161616161616"
+    },
+    {
+      "scope": {
+        "product": "postgresql",
+        "major": "17",
+        "snapshot": "pg17-fixture"
+      },
+      "captured_at": "2026-12-18T00:00:00Z",
+      "state": "ready",
+      "coverage": "Illustrative fixture only",
+      "manifest_sha256": "1717171717171717171717171717171717171717171717171717171717171717"
+    }
+  ]
+}

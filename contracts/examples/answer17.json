@@ -1,0 +1,58 @@
+{
+  "results": {
+    "request_id": "demo-17",
+    "scope": {
+      "product": "postgresql",
+      "major": "17",
+      "snapshot": "pg17-fixture"
+    },
+    "captured_at": "2026-12-18T00:00:00Z",
+    "method": "rrf",
+    "outcome": "matches",
+    "warning": null,
+    "hits": [
+      {
+        "chunk_id": "c17-merge",
+        "rank": 1,
+        "heading": "MERGE",
+        "url": "https://www.postgresql.org/docs/17/sql-merge.html",
+        "excerpt": "[ RETURNING { * | output_expression [ [ AS ] output_name ] } [, ...] ]",
+        "start_byte": 0,
+        "end_byte": 70,
+        "chunk_sha256": "da2998a20c85b04c38808effdc29f9b2e4392a9bf3f2fb534051a048e3a0e849",
+        "trace": {
+          "lexical_rank": 1,
+          "dense_rank": 3,
+          "k": 60,
+          "lexical_part": 0.01639344262295082,
+          "dense_part": 0.015873015873015872,
+          "rule": "rrf-v1"
+        }
+      }
+    ],
+    "finding": {
+      "predicate": "merge.returning",
+      "value": "supported",
+      "label": "MERGE with RETURNING",
+      "evidence": [
+        "c17-merge"
+      ]
+    },
+    "timing": {
+      "lexical_ms": 4,
+      "dense_ms": 17,
+      "fusion_ms": 1,
+      "retrieval_ms": 20,
+      "generation_ms": 404
+    }
+  },
+  "status": "grounded",
+  "claims": [
+    {
+      "text": "PostgreSQL 17 supports RETURNING with MERGE.",
+      "evidence": [
+        "c17-merge"
+      ]
+    }
+  ]
+}

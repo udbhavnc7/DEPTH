@@ -1,0 +1,17 @@
+[package]
+name = "depth_retrieval"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[features]
+default = []
+fastembed-onnx = ["dep:fastembed"]
+
+[dependencies]
+depth_index = { path = "../index" }
+depth_ingest = { path = "../ingest" }
+depth_lua_host = { path = "../lua-host" }
+depth_protocol = { path = "../protocol" }
+fastembed = { version = "8.0", default-features = false, features = ["onnx", "ort-download-binaries-rustls-tls", "hf-hub-rustls-tls", "fancy-regex"], optional = true }
+thiserror = "2"

@@ -1,0 +1,178 @@
+import { invoke } from "@tauri-apps/api/core";
+import {
+  type Answer,
+  type ApiError,
+  type Catalog,
+  type Major,
+  type Query,
+  type Results,
+  type Scope,
+  validateAnswer,
+  validateApiError,
+  validateCatalog,
+  validateQuery,
+  validateResults,
+} from "./protocol";
+import type { SearchAdapter } from "./fixtureAdapter";
+
+export class ApiRequestError extends Error {
+  readonly status: number;
+  readonly apiError?: ApiError;
+
+  constructor(message: string, status: number, apiError?: ApiError) {
+    super(message);
+    this.name = "ApiRequestError";
+    this.status = status;
+    if (apiError !== undefined) {
+      this.apiError = apiError;
+    }
+  }
+}
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export function isAllowedApiOrigin(origin: string, isDev: boolean): boolean {
+  try {
+    const parsed = new URL(origin);
+    if (
+      parsed.username ||
+      parsed.password ||
+      parsed.pathname !== "/" ||
+      parsed.search ||
+      parsed.hash
+    ) {
+      return false;
+    }
+    if (parsed.protocol === "https:") {
+      return true;
+    }
+    if (
+      isDev &&
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost")
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function createApiAdapter(origin: string): SearchAdapter {
+  const cleanOrigin = origin.replace(/\/+$/, "");
+  const isDev = Boolean(import.meta.env?.DEV || import.meta.env?.MODE === "test");
+  if (!isAllowedApiOrigin(cleanOrigin, isDev)) {
+    throw new Error("Disallowed DEPTH API origin configuration.");
+  }
+
+  const parseError = async (resp: Response): Promise<never> => {
+    let apiErr: ApiError | undefined;
+    try {
+      const json: unknown = await resp.json();
+      apiErr = validateApiError(json);
+    } catch {
+      apiErr = undefined;
+    }
+    throw new ApiRequestError(
+      apiErr?.message ?? `Service returned HTTP ${resp.status}`,
+      resp.status,
+      apiErr
+    );
+  };
+
+  return {
+    isFixture: false,
+
+    async getCatalog(signal?: AbortSignal): Promise<Catalog> {
+      if (isTauriRuntime()) {
+        try {
+          const raw = await invoke<unknown>("fetch_corpora");
+          return validateCatalog(raw);
+        } catch {
+          // Fall back to direct fetch only if Tauri command not configured with DEPTH_API_ORIGIN
+        }
+      }
+      const res = await fetch(`${cleanOrigin}/v1/corpora`, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) return parseError(res);
+      const raw: unknown = await res.json();
+      return validateCatalog(raw);
+    },
+
+    async search(query: Query, signal?: AbortSignal): Promise<Results> {
+      const validQuery = validateQuery(query);
+      if (isTauriRuntime()) {
+        try {
+          const raw = await invoke<unknown>("search_passages", { query: validQuery });
+          return validateResults(raw);
+        } catch {
+          // Fall back only when native env did not set DEPTH_API_ORIGIN
+        }
+      }
+      const res = await fetch(`${cleanOrigin}/v1/search`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(validQuery),
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) return parseError(res);
+      const raw: unknown = await res.json();
+      const validated = validateResults(raw);
+      if (
+        validated.scope.major !== validQuery.scope.major ||
+        validated.scope.snapshot !== validQuery.scope.snapshot
+      ) {
+        throw new Error("Scope mismatch in server response.");
+      }
+      return validated;
+    },
+
+    async ask(query: Query, signal?: AbortSignal): Promise<Answer> {
+      const validQuery = validateQuery(query);
+      if (isTauriRuntime()) {
+        try {
+          const raw = await invoke<unknown>("ask_explanation", { query: validQuery });
+          return validateAnswer(raw);
+        } catch {
+          // Fall back when native env did not set DEPTH_API_ORIGIN
+        }
+      }
+      const res = await fetch(`${cleanOrigin}/v1/ask`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(validQuery),
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) return parseError(res);
+      const raw: unknown = await res.json();
+      const validated = validateAnswer(raw);
+      if (
+        validated.results.scope.major !== validQuery.scope.major ||
+        validated.results.scope.snapshot !== validQuery.scope.snapshot
+      ) {
+        throw new Error("Scope mismatch in explanation response.");
+      }
+      return validated;
+    },
+  };
+}
+
+export function resolveScopeFromCatalog(catalog: Catalog | null, major: Major): Scope {
+  const ready = catalog?.entries.find((e) => e.scope.major === major && e.state === "ready");
+  if (ready) return ready.scope;
+  const stale = catalog?.entries.find((e) => e.scope.major === major && e.state === "stale");
+  if (stale) return stale.scope;
+  return { product: "postgresql", major, snapshot: `pg${major}-seed` };
+}

@@ -1,0 +1,152 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --depth-canvas: #09090b;
+  --depth-surface: #17171d;
+  --depth-surface-elevated: #1f1f28;
+  --depth-ink: #fafafa;
+  --depth-secondary: #b9bac8;
+  --depth-line: #343441;
+  --depth-action: #b6a3ff;
+  --depth-action-fill: #5633c7;
+  --depth-action-ink: #ffffff;
+  --depth-source: #70e4f3;
+  --depth-supported: #68e1b4;
+  --depth-review: #ffca70;
+  --depth-grid-line: rgba(182, 163, 255, 0.045);
+  --depth-wash: radial-gradient(90% 55% at 50% 0%, rgba(86, 51, 199, 0.14), transparent 70%);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --depth-canvas: #f8f9fb;
+  --depth-surface: #ffffff;
+  --depth-surface-elevated: #ffffff;
+  --depth-ink: #101119;
+  --depth-secondary: #505669;
+  --depth-line: #d6d9e3;
+  --depth-action: #5633c7;
+  --depth-action-fill: #5633c7;
+  --depth-action-ink: #ffffff;
+  --depth-source: #006878;
+  --depth-supported: #006844;
+  --depth-review: #884300;
+  --depth-grid-line: rgba(86, 51, 199, 0.045);
+  --depth-wash: radial-gradient(90% 55% at 50% 0%, rgba(86, 51, 199, 0.07), transparent 70%);
+}
+
+@layer base {
+  html {
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background-color: var(--depth-canvas);
+    color: var(--depth-ink);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--depth-canvas);
+    color: var(--depth-ink);
+    overflow-x: hidden;
+  }
+
+  code,
+  pre,
+  kbd,
+  .font-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--depth-action);
+    outline-offset: 2px;
+  }
+}
+
+/* Static PatternCraft-inspired subtle blueprint wash — zero WebGL in reading surfaces */
+.depth-canvas-bg {
+  background-color: var(--depth-canvas);
+  background-image:
+    var(--depth-wash),
+    linear-gradient(to right, var(--depth-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--depth-grid-line) 1px, transparent 1px);
+  background-size: 100% 100%, 32px 32px, 32px 32px;
+}
+
+.depth-sheet-shadow {
+  box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.45);
+}
+
+.depth-gutters {
+  padding-inline: 1.25rem;
+}
+
+@media (max-width: 359px) {
+  .depth-gutters {
+    padding-inline: 1rem;
+  }
+}
+
+.depth-safe-top {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+.depth-safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* Motion budget from design/ANIMATIONS.md */
+.depth-sheet-enter {
+  animation: depth-sheet-in 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.depth-compare-enter {
+  animation: depth-fade-in 160ms ease-out forwards;
+}
+
+.depth-highlight-pulse {
+  animation: depth-highlight-fade 180ms ease-out forwards;
+}
+
+@keyframes depth-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes depth-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes depth-highlight-fade {
+  from {
+    background-color: rgba(112, 228, 243, 0.24);
+  }
+  to {
+    background-color: rgba(112, 228, 243, 0.1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .depth-sheet-enter,
+  .depth-compare-enter,
+  .depth-highlight-pulse,
+  .depth-transition {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}

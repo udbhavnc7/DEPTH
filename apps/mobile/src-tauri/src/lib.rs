@@ -1,0 +1,360 @@
+use depth_device_store::{
+    build_public_handoff_markdown, extract_sqlstate_candidates, CollectionRecord, DeviceStore,
+    ProjectRecord, PublicHandoffInput, RecentRecord, SaveDecisionInput, SavedDecision,
+    SqlstateExtraction, StorageUsage,
+};
+use depth_protocol::{is_valid_pg_doc_url, Answer, Catalog, Query, Results};
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::Duration;
+use tauri::Manager;
+
+struct MobileState {
+    store: Mutex<DeviceStore>,
+    db_path: Option<PathBuf>,
+    http: reqwest::Client,
+    api_origin: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RuntimeInfo {
+    pub app_version: &'static str,
+    pub build_channel: &'static str,
+    pub fixture_mode_allowed: bool,
+    pub api_origin_configured: bool,
+}
+
+fn validate_api_origin(origin: &str) -> Result<String, String> {
+    let trimmed = origin.trim().trim_end_matches('/');
+    let parsed = reqwest::Url::parse(trimmed).map_err(|_| "Invalid API origin".to_string())?;
+    if !parsed.username().is_empty() || parsed.password().is_some() || parsed.path() != "/" {
+        return Err("API origin cannot contain credentials or paths".to_string());
+    }
+    let host = parsed.host_str().unwrap_or("");
+    let is_dev_local =
+        cfg!(debug_assertions) && parsed.scheme() == "http" && (host == "127.0.0.1" || host == "localhost");
+    if parsed.scheme() == "https" || is_dev_local {
+        Ok(trimmed.to_string())
+    } else {
+        Err("Only HTTPS API origins are allowed in release builds".to_string())
+    }
+}
+
+#[tauri::command]
+fn runtime_info(state: tauri::State<'_, MobileState>) -> RuntimeInfo {
+    RuntimeInfo {
+        app_version: env!("CARGO_PKG_VERSION"),
+        build_channel: if cfg!(debug_assertions) {
+            "development"
+        } else {
+            "production"
+        },
+        fixture_mode_allowed: cfg!(debug_assertions),
+        api_origin_configured: state.api_origin.is_some(),
+    }
+}
+
+#[tauri::command]
+fn validate_official_source_url(url: String) -> Result<String, String> {
+    if is_valid_pg_doc_url(&url, None) {
+        Ok(url)
+    } else {
+        Err("Only verified PostgreSQL 16 or 17 manual URLs may be opened.".to_string())
+    }
+}
+
+#[tauri::command]
+fn inspect_error_paste(raw_paste: String) -> SqlstateExtraction {
+    extract_sqlstate_candidates(&raw_paste)
+}
+
+#[tauri::command]
+fn preview_public_handoff(input: PublicHandoffInput) -> Result<String, String> {
+    build_public_handoff_markdown(&input).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_projects(state: tauri::State<'_, MobileState>) -> Result<Vec<ProjectRecord>, String> {
+    let guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.list_projects().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn upsert_project(state: tauri::State<'_, MobileState>, project: ProjectRecord) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.upsert_project(&project).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_project(state: tauri::State<'_, MobileState>, project_id: String) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.delete_project(&project_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_decision(
+    state: tauri::State<'_, MobileState>,
+    input: SaveDecisionInput,
+) -> Result<SavedDecision, String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.save_decision(&input).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn search_saved_decisions(
+    state: tauri::State<'_, MobileState>,
+    text_filter: Option<String>,
+    major_filter: Option<String>,
+    collection_id: Option<String>,
+    project_id: Option<String>,
+) -> Result<Vec<SavedDecision>, String> {
+    let guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .search_decisions(
+            text_filter.as_deref(),
+            major_filter.as_deref(),
+            collection_id.as_deref(),
+            project_id.as_deref(),
+        )
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn update_decision_note(
+    state: tauri::State<'_, MobileState>,
+    decision_id: String,
+    body: String,
+    updated_at: String,
+) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .set_note(&decision_id, &body, &updated_at)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_decision(state: tauri::State<'_, MobileState>, decision_id: String) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.delete_decision(&decision_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_collections(state: tauri::State<'_, MobileState>) -> Result<Vec<CollectionRecord>, String> {
+    let guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.list_collections().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn create_collection(
+    state: tauri::State<'_, MobileState>,
+    id: String,
+    name: String,
+) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.create_collection(&id, &name).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_collection_membership(
+    state: tauri::State<'_, MobileState>,
+    collection_id: String,
+    decision_id: String,
+    member: bool,
+) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .set_membership(&collection_id, &decision_id, member)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn record_recent_search(
+    state: tauri::State<'_, MobileState>,
+    recent: RecentRecord,
+    history_enabled: bool,
+    private_mode: bool,
+) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .record_recent(&recent, history_enabled, private_mode)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_recent_searches(state: tauri::State<'_, MobileState>) -> Result<Vec<RecentRecord>, String> {
+    let guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.list_recents().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn clear_recent_searches(state: tauri::State<'_, MobileState>) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.clear_recents().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn storage_usage(state: tauri::State<'_, MobileState>) -> Result<StorageUsage, String> {
+    let guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.storage_usage().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn erase_local_library(state: tauri::State<'_, MobileState>) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.erase_all().map_err(|e| e.to_string())?;
+    let _ = &state.db_path;
+    Ok(())
+}
+
+#[tauri::command]
+async fn fetch_corpora(state: tauri::State<'_, MobileState>) -> Result<Catalog, String> {
+    let origin = state
+        .api_origin
+        .as_deref()
+        .ok_or_else(|| "API origin not configured".to_string())?;
+    let resp = state
+        .http
+        .get(format!("{origin}/v1/corpora"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Catalog request failed with HTTP {}", resp.status()));
+    }
+    let catalog: Catalog = resp.json().await.map_err(|e| e.to_string())?;
+    catalog.validate().map_err(|e| e.to_string())?;
+    Ok(catalog)
+}
+
+#[tauri::command]
+async fn search_passages(
+    state: tauri::State<'_, MobileState>,
+    query: Query,
+) -> Result<Results, String> {
+    query.validate().map_err(|e| e.to_string())?;
+    let origin = state
+        .api_origin
+        .as_deref()
+        .ok_or_else(|| "API origin not configured".to_string())?;
+    let resp = state
+        .http
+        .post(format!("{origin}/v1/search"))
+        .json(&query)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Search request failed with HTTP {}", resp.status()));
+    }
+    let results: Results = resp.json().await.map_err(|e| e.to_string())?;
+    results.validate().map_err(|e| e.to_string())?;
+    if results.scope != query.scope {
+        return Err("Scope mismatch in server response".to_string());
+    }
+    Ok(results)
+}
+
+#[tauri::command]
+async fn ask_explanation(
+    state: tauri::State<'_, MobileState>,
+    query: Query,
+) -> Result<Answer, String> {
+    query.validate().map_err(|e| e.to_string())?;
+    let origin = state
+        .api_origin
+        .as_deref()
+        .ok_or_else(|| "API origin not configured".to_string())?;
+    let resp = state
+        .http
+        .post(format!("{origin}/v1/ask"))
+        .json(&query)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Explanation request failed with HTTP {}", resp.status()));
+    }
+    let answer: Answer = resp.json().await.map_err(|e| e.to_string())?;
+    answer.validate().map_err(|e| e.to_string())?;
+    if answer.results.scope != query.scope {
+        return Err("Scope mismatch in explanation response".to_string());
+    }
+    Ok(answer)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let dir = app.path().app_local_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let db_path = dir.join("depth_device.sqlite");
+            let store = DeviceStore::open(&db_path)
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
+            let api_origin = option_env!("DEPTH_API_ORIGIN")
+                .and_then(|o| validate_api_origin(o).ok())
+                .or_else(|| {
+                    std::env::var("DEPTH_API_ORIGIN")
+                        .ok()
+                        .and_then(|o| validate_api_origin(&o).ok())
+                });
+            let http = reqwest::Client::builder()
+                .timeout(Duration::from_secs(14))
+                .build()
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
+            app.manage(MobileState {
+                store: Mutex::new(store),
+                db_path: Some(db_path),
+                http,
+                api_origin,
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            runtime_info,
+            validate_official_source_url,
+            inspect_error_paste,
+            preview_public_handoff,
+            list_projects,
+            upsert_project,
+            delete_project,
+            save_decision,
+            search_saved_decisions,
+            update_decision_note,
+            delete_decision,
+            list_collections,
+            create_collection,
+            set_collection_membership,
+            record_recent_search,
+            list_recent_searches,
+            clear_recent_searches,
+            storage_usage,
+            erase_local_library,
+            fetch_corpora,
+            search_passages,
+            ask_explanation,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running DEPTH application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_disallowed_outbound_urls_and_origins() {
+        assert!(validate_official_source_url(
+            "https://www.postgresql.org/docs/16/sql-merge.html".to_string()
+        )
+        .is_ok());
+        assert!(validate_official_source_url(
+            "https://www.postgresql.org/docs/18/sql-merge.html".to_string()
+        )
+        .is_err());
+        assert!(validate_official_source_url("javascript:alert(1)".to_string()).is_err());
+        assert!(validate_api_origin("https://api.depth.example").is_ok());
+        assert!(validate_api_origin("https://user@api.depth.example").is_err());
+    }
+}

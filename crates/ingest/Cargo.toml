@@ -1,0 +1,12 @@
+[package]
+name = "depth_ingest"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+depth_protocol = { path = "../protocol" }
+scraper = "0.23"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+unicode-normalization = "0.1"

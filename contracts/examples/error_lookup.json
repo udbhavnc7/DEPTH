@@ -1,0 +1,11 @@
+{
+  "scope": {
+    "product": "postgresql",
+    "major": "17",
+    "snapshot": "pg17-fixture"
+  },
+  "mode": "sqlstate",
+  "text": "23505",
+  "limit": 5,
+  "trace": false
+}

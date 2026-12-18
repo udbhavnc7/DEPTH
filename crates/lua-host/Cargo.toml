@@ -1,0 +1,10 @@
+[package]
+name = "depth_lua_host"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+depth_protocol = { path = "../protocol" }
+mlua = { version = "0.10", features = ["lua54", "vendored"] }
+thiserror = "2"

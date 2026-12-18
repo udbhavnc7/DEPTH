@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/protocol",
+  "crates/ingest",
+  "crates/index",
+  "crates/lua-host",
+  "crates/retrieval",
+  "crates/answer",
+  "crates/device-store",
+  "services/api",
+  "tools/operator",
+  "tests/e2e",
+  "apps/mobile/src-tauri",
+]
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = "symbols"

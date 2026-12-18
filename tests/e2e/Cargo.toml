@@ -1,0 +1,20 @@
+[package]
+name = "depth_e2e"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+axum = "0.8"
+depth_answer = { path = "../../crates/answer" }
+depth_api = { path = "../../services/api" }
+depth_device_store = { path = "../../crates/device-store" }
+depth_index = { path = "../../crates/index" }
+depth_ingest = { path = "../../crates/ingest" }
+depth_lua_host = { path = "../../crates/lua-host" }
+depth_protocol = { path = "../../crates/protocol" }
+depth_retrieval = { path = "../../crates/retrieval" }
+http-body-util = "0.1"
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }

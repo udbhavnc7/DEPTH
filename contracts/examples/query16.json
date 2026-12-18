@@ -1,0 +1,11 @@
+{
+  "scope": {
+    "product": "postgresql",
+    "major": "16",
+    "snapshot": "pg16-fixture"
+  },
+  "mode": "text",
+  "text": "Can I use RETURNING with MERGE?",
+  "limit": 5,
+  "trace": true
+}

@@ -1,0 +1,6 @@
+{
+  "request_id": "demo-err",
+  "code": "snapshot_retired",
+  "message": "Choose an available manual edition.",
+  "retryable": false
+}

@@ -1,0 +1,47 @@
+{
+  "request_id": "demo-16",
+  "scope": {
+    "product": "postgresql",
+    "major": "16",
+    "snapshot": "pg16-fixture"
+  },
+  "captured_at": "2026-12-18T00:00:00Z",
+  "method": "rrf",
+  "outcome": "matches",
+  "warning": null,
+  "hits": [
+    {
+      "chunk_id": "c16-merge",
+      "rank": 1,
+      "heading": "MERGE",
+      "url": "https://www.postgresql.org/docs/16/sql-merge.html",
+      "excerpt": "There is no RETURNING clause with MERGE.",
+      "start_byte": 0,
+      "end_byte": 40,
+      "chunk_sha256": "9e010ecc6fa429667a7371848cdbb72b592ac9a77303ff3ae833444c78e5ce5d",
+      "trace": {
+        "lexical_rank": 1,
+        "dense_rank": 3,
+        "k": 60,
+        "lexical_part": 0.01639344262295082,
+        "dense_part": 0.015873015873015872,
+        "rule": "rrf-v1"
+      }
+    }
+  ],
+  "finding": {
+    "predicate": "merge.returning",
+    "value": "unsupported",
+    "label": "MERGE with RETURNING",
+    "evidence": [
+      "c16-merge"
+    ]
+  },
+  "timing": {
+    "lexical_ms": 4,
+    "dense_ms": 17,
+    "fusion_ms": 1,
+    "retrieval_ms": 20,
+    "generation_ms": null
+  }
+}

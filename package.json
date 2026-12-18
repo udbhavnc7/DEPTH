@@ -1,0 +1,11 @@
+{
+  "name": "depth-workspace",
+  "private": true,
+  "scripts": {
+    "dev:mobile": "pnpm --filter @depth/mobile dev",
+    "build:mobile": "pnpm --filter @depth/mobile build",
+    "test:mobile": "pnpm --filter @depth/mobile test",
+    "typecheck": "pnpm --filter @depth/mobile typecheck",
+    "check:contracts": "python contracts/check.py"
+  }
+}

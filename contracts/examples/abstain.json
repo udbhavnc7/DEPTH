@@ -1,0 +1,25 @@
+{
+  "results": {
+    "request_id": "demo-16",
+    "scope": {
+      "product": "postgresql",
+      "major": "16",
+      "snapshot": "pg16-fixture"
+    },
+    "captured_at": "2026-12-18T00:00:00Z",
+    "method": "rrf",
+    "outcome": "insufficient",
+    "warning": null,
+    "hits": [],
+    "finding": null,
+    "timing": {
+      "lexical_ms": 4,
+      "dense_ms": 17,
+      "fusion_ms": 1,
+      "retrieval_ms": 20,
+      "generation_ms": null
+    }
+  },
+  "status": "abstained",
+  "claims": []
+}
