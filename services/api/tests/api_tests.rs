@@ -248,6 +248,7 @@ async fn corpora_search_and_error_contracts_hold() {
         "trace": false
     });
     let res_ask_sql = app
+        .clone()
         .oneshot(
             Request::post("/v1/ask")
                 .header(header::CONTENT_TYPE, "application/json")
@@ -257,4 +258,47 @@ async fn corpora_search_and_error_contracts_hold() {
         .await
         .unwrap();
     assert_eq!(res_ask_sql.status(), StatusCode::BAD_REQUEST);
+
+    // 10. GET /v1/packs returns signed chapter pack metadata, downloads verifiable pack, and denies retired snapshot
+    use depth_protocol::pack::{ChapterPackSummary, SignedChapterPack};
+    let res_packs = app
+        .clone()
+        .oneshot(Request::get("/v1/packs").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res_packs.status(), StatusCode::OK);
+    let summaries: Vec<ChapterPackSummary> =
+        serde_json::from_slice(&res_packs.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let merge_summary = summaries
+        .iter()
+        .find(|s| s.snapshot.as_str() == "pg16-api" && s.section_id == "sec-16-sql-merge")
+        .expect("pg16 sql-merge pack summary");
+
+    let res_pack = app
+        .clone()
+        .oneshot(
+            Request::get(format!(
+                "/v1/packs/{}/{}",
+                merge_summary.snapshot.as_str(),
+                merge_summary.section_id
+            ))
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_pack.status(), StatusCode::OK);
+    let signed: SignedChapterPack =
+        serde_json::from_slice(&res_pack.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    signed.verify().unwrap();
+
+    let res_retired_pack = app
+        .oneshot(
+            Request::get("/v1/packs/pg16-retired/sec-16-sql-merge")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_retired_pack.status(), StatusCode::GONE);
 }

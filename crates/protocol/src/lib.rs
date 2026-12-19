@@ -1,5 +1,7 @@
 //! Versioned wire contracts and invariant validators matching `contracts/openapi.yaml`.
 
+pub mod pack;
+
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -29,6 +31,8 @@ pub enum ProtocolError {
     InvalidTrace(String),
     #[error("invalid error payload: {0}")]
     InvalidErrorPayload(String),
+    #[error("invalid chapter pack: {0}")]
+    InvalidPack(String),
 }
 
 /// Validates opaque identifiers matching `^[A-Za-z0-9_.-]{1,100}$`.

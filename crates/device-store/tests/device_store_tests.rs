@@ -360,3 +360,202 @@ fn at_f29_f31_f32_r2_review_queue_migration_recovery_and_checklist_export() {
 
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
+
+#[test]
+fn at_f34_f36_investigations_reorder_deletion_and_recall_cards() {
+    use depth_device_store::CreateRecallCardInput;
+
+    let mut store = DeviceStore::open_in_memory().unwrap();
+    for idx in 1..=2 {
+        store
+            .save_decision(&SaveDecisionInput {
+                id: format!("dec-{idx}"),
+                save_key: format!("key-{idx}"),
+                project_id: None,
+                prior_id: None,
+                title: format!("Title {idx}"),
+                question: format!("Question {idx}?"),
+                mode: "text".to_string(),
+                saved_at: format!("2026-12-18T00:0{idx}:00Z"),
+                captures: vec![CaptureInput {
+                    side: 0,
+                    major: "16".to_string(),
+                    snapshot: "pg16-seed".to_string(),
+                    captured_at: "2026-12-18T00:00:00Z".to_string(),
+                    finding: format!("Finding {idx}"),
+                    predicate: None,
+                    verdict: "supported".to_string(),
+                    evidence: vec![EvidenceInput {
+                        chunk_id: format!("c16-{idx}"),
+                        heading: format!("Heading {idx}"),
+                        source_url: format!("https://www.postgresql.org/docs/16/sql-{idx}.html"),
+                        excerpt: format!("Excerpt {idx}"),
+                        start_byte: 0,
+                        end_byte: 9,
+                        sha256: depth_protocol::sha256_hex(format!("Excerpt {idx}").as_bytes()),
+                    }],
+                }],
+                collection_ids: vec![],
+            })
+            .unwrap();
+    }
+
+    let inv = store
+        .create_investigation("inv-1", "Incident 23505", "2026-12-19T00:00:00Z")
+        .unwrap();
+    assert_eq!(inv.items.len(), 0);
+
+    store
+        .attach_decision_to_investigation("inv-1", "dec-1", "2026-12-19T00:01:00Z")
+        .unwrap();
+    store
+        .attach_decision_to_investigation("inv-1", "dec-2", "2026-12-19T00:02:00Z")
+        .unwrap();
+
+    // AT-F34: reorder dec-2 before dec-1 and verify persistence + intact source links
+    store
+        .reorder_investigation_items(
+            "inv-1",
+            &["dec-2".to_string(), "dec-1".to_string()],
+            "2026-12-19T00:03:00Z",
+        )
+        .unwrap();
+    let loaded = store.list_investigations().unwrap();
+    assert_eq!(loaded[0].items.len(), 2);
+    assert_eq!(loaded[0].items[0].decision_id, "dec-2");
+    assert_eq!(
+        loaded[0].items[0].primary_source_url,
+        "https://www.postgresql.org/docs/16/sql-2.html"
+    );
+    assert_eq!(loaded[0].items[1].decision_id, "dec-1");
+
+    // Wrong permutation rejected
+    assert!(store
+        .reorder_investigation_items(
+            "inv-1",
+            &["dec-1".to_string()],
+            "2026-12-19T00:04:00Z"
+        )
+        .is_err());
+
+    // AT-F36: Recall card retains snapshot + source URL
+    let card = store
+        .create_recall_card(&CreateRecallCardInput {
+            id: "card-1".to_string(),
+            decision_id: "dec-1".to_string(),
+            prompt: "What happens on duplicate PK?".to_string(),
+            answer_summary: "SQLSTATE 23505 unique_violation".to_string(),
+            major: "16".to_string(),
+            snapshot: "pg16-seed".to_string(),
+            source_url: "https://www.postgresql.org/docs/16/errcodes-appendix.html".to_string(),
+            due_at: None,
+            created_at: "2026-12-19T00:05:00Z".to_string(),
+        })
+        .unwrap();
+    assert_eq!(card.snapshot, "pg16-seed");
+    store
+        .mark_recall_card_reviewed("card-1", "2026-12-19T00:06:00Z")
+        .unwrap();
+    assert!(store.list_recall_cards().unwrap()[0].last_reviewed_at.is_some());
+
+    // Deleting investigation does not delete underlying decisions; deleting decision cascades cleanly
+    store.delete_decision("dec-2").unwrap();
+    let after_del = store.list_investigations().unwrap();
+    assert_eq!(after_del[0].items.len(), 1);
+    store.delete_investigation("inv-1").unwrap();
+    assert!(store.list_investigations().unwrap().is_empty());
+    assert_eq!(store.search_decisions(None, None, None, None).unwrap().len(), 1);
+}
+
+#[test]
+fn at_f37_f38_chapter_pack_tamper_interruption_and_local_keyword_search() {
+    use depth_protocol::pack::{build_signed_chapter_pack_with_seed, PackChunk, DEV_PACK_SEED};
+    use depth_protocol::{ChunkId, Major, Sha256Hex, SnapshotId};
+
+    let mut store = DeviceStore::open_in_memory().unwrap();
+
+    let body_v1 = "MERGE performs conditional inserts, updates, or deletes. Older pack v1.".to_string();
+    let pack_v1 = build_signed_chapter_pack_with_seed(
+        "pack-16-merge-v1".to_string(),
+        Major::V16,
+        SnapshotId::parse("pg16-pack-01").unwrap(),
+        "sec-16-sql-merge".to_string(),
+        "PostgreSQL 16: MERGE".to_string(),
+        "https://www.postgresql.org/docs/16/sql-merge.html".to_string(),
+        "2026-12-18T00:00:00Z".to_string(),
+        vec![PackChunk {
+            chunk_id: ChunkId::parse("c16-merge-001").unwrap(),
+            heading: "MERGE".to_string(),
+            url: "https://www.postgresql.org/docs/16/sql-merge.html".to_string(),
+            sha256: Sha256Hex::parse(depth_protocol::sha256_hex(body_v1.as_bytes())).unwrap(),
+            body: body_v1,
+        }],
+        DEV_PACK_SEED,
+    )
+    .unwrap();
+
+    let installed = store
+        .install_chapter_pack(&pack_v1, "2026-12-18T00:01:00Z")
+        .unwrap();
+    assert_eq!(installed.snapshot, "pg16-pack-01");
+
+    // Prepare v2 pack for replacement
+    let body_v2 = "Updated MERGE chapter text v2 with max_connections reference.".to_string();
+    let pack_v2 = build_signed_chapter_pack_with_seed(
+        "pack-16-merge-v2".to_string(),
+        Major::V16,
+        SnapshotId::parse("pg16-pack-02").unwrap(),
+        "sec-16-sql-merge".to_string(),
+        "PostgreSQL 16: MERGE".to_string(),
+        "https://www.postgresql.org/docs/16/sql-merge.html".to_string(),
+        "2026-12-19T00:00:00Z".to_string(),
+        vec![PackChunk {
+            chunk_id: ChunkId::parse("c16-merge-002").unwrap(),
+            heading: "MERGE".to_string(),
+            url: "https://www.postgresql.org/docs/16/sql-merge.html".to_string(),
+            sha256: Sha256Hex::parse(depth_protocol::sha256_hex(body_v2.as_bytes())).unwrap(),
+            body: body_v2,
+        }],
+        DEV_PACK_SEED,
+    )
+    .unwrap();
+
+    // Tampered v2 pack MUST be rejected before staging or altering v1
+    let mut tampered = pack_v2.clone();
+    tampered.chunks[0].body = "INJECTED MALICIOUS CONTENT".to_string();
+    assert!(store
+        .install_chapter_pack(&tampered, "2026-12-19T00:01:00Z")
+        .is_err());
+    assert_eq!(store.list_installed_chapter_packs().unwrap()[0].snapshot, "pg16-pack-01");
+
+    // AT-F37: Stage valid v2 pack, then interrupt (abort before commit) -> v1 remains usable
+    let stage_id = store
+        .stage_chapter_pack(&pack_v2, "2026-12-19T00:02:00Z")
+        .unwrap();
+    let active_while_staged = store.list_installed_chapter_packs().unwrap();
+    assert_eq!(active_while_staged.len(), 1);
+    assert_eq!(active_while_staged[0].snapshot, "pg16-pack-01");
+    store.abort_staged_chapter_pack(&stage_id).unwrap();
+
+    // Local keyword search before replacement returns v1
+    let hits_v1 = store
+        .search_chapter_packs_local(Some("16"), "Older pack v1", 5)
+        .unwrap();
+    assert_eq!(hits_v1.len(), 1);
+    assert_eq!(hits_v1[0].snapshot, "pg16-pack-01");
+
+    // Now complete replacement cleanly -> atomic switch to v2
+    store
+        .install_chapter_pack(&pack_v2, "2026-12-19T00:03:00Z")
+        .unwrap();
+    let active_v2 = store.list_installed_chapter_packs().unwrap();
+    assert_eq!(active_v2.len(), 1);
+    assert_eq!(active_v2[0].snapshot, "pg16-pack-02");
+
+    // AT-F38: Offline local keyword search finds v2 text
+    let hits_v2 = store
+        .search_chapter_packs_local(Some("16"), "max_connections", 5)
+        .unwrap();
+    assert_eq!(hits_v2.len(), 1);
+    assert_eq!(hits_v2[0].snapshot, "pg16-pack-02");
+}

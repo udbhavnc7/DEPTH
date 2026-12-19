@@ -2,7 +2,7 @@
 
 use axum::{
     body::Bytes,
-    extract::State,
+    extract::{Path as AxumPath, State},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -12,10 +12,15 @@ use depth_answer::{
     explain_results, DisabledProvider, ExplanationProvider, OllamaProvider,
     GENERATION_DEADLINE_SECS,
 };
-use depth_index::CatalogRegistry;
+use depth_index::{clean_section_title, CatalogRegistry, SnapshotIndex};
 use depth_lua_host::LuaPolicyEngine;
 use depth_protocol::{
+    pack::{
+        build_signed_chapter_pack_with_seed, ChapterPackSummary, PackChunk, SignedChapterPack,
+        DEV_PACK_SEED,
+    },
     sha256_hex, ErrorCode, ErrorResponse, Evaluation, Job, JobState, Query, QueryMode, RequestId,
+    Sha256Hex, SnapshotId, SnapshotState,
 };
 use depth_retrieval::{execute_hybrid_search, DenseEncoder};
 use serde::Serialize;
@@ -206,6 +211,11 @@ pub fn build_public_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/v1/corpora", get(get_corpora).options(options_preflight))
+        .route("/v1/packs", get(get_packs).options(options_preflight))
+        .route(
+            "/v1/packs/{snapshot}/{section_id}",
+            get(get_pack_by_section).options(options_preflight),
+        )
         .route("/v1/search", post(post_search).options(options_preflight))
         .route("/v1/ask", post(post_ask).options(options_preflight))
         .with_state(state)
@@ -293,6 +303,158 @@ async fn get_corpora(State(state): State<Arc<AppState>>, headers: HeaderMap) -> 
     resp.headers_mut().insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("public, max-age=60"),
+    );
+    apply_dev_cors(&mut resp, &state);
+    resp
+}
+
+fn build_pack_for_section(idx: &SnapshotIndex, section_id: &str) -> Option<SignedChapterPack> {
+    let sec = idx.sections.get(section_id)?;
+    let chunks: Vec<PackChunk> = idx
+        .chunks
+        .iter()
+        .filter(|c| c.section_id == section_id)
+        .filter_map(|c| {
+            let sha = Sha256Hex::parse(sha256_hex(c.body.as_bytes())).ok()?;
+            Some(PackChunk {
+                chunk_id: c.chunk_id.clone(),
+                heading: c.heading.clone(),
+                url: c.url.clone(),
+                body: c.body.clone(),
+                sha256: sha,
+            })
+        })
+        .collect();
+    if chunks.is_empty() {
+        return None;
+    }
+    let clean = clean_section_title(&sec.heading);
+    let title = format!("PostgreSQL {} · {}", idx.scope.major.as_str(), clean);
+    let safe_sec_id = section_id.replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', "-");
+    let pack_id = format!("{}-{}", idx.scope.snapshot.as_str(), safe_sec_id);
+    build_signed_chapter_pack_with_seed(
+        pack_id,
+        idx.scope.major,
+        idx.scope.snapshot.clone(),
+        section_id.to_string(),
+        title,
+        sec.url.clone(),
+        idx.captured_at.clone(),
+        chunks,
+        DEV_PACK_SEED,
+    )
+    .ok()
+}
+
+async fn get_packs(State(state): State<Arc<AppState>>) -> Response {
+    let req_id = state.next_request_id();
+    let summaries: Vec<ChapterPackSummary> = match state.registry.read() {
+        Ok(reg) => {
+            let mut items = Vec::new();
+            for entry in &reg.catalog().entries {
+                if entry.state == SnapshotState::Retired {
+                    continue;
+                }
+                if let Some(idx) = reg.get(&entry.scope.snapshot) {
+                    let mut sec_ids: Vec<&String> = idx.sections.keys().collect();
+                    sec_ids.sort();
+                    for sid in sec_ids {
+                        if let Some(pack) = build_pack_for_section(&idx, sid) {
+                            items.push(pack.summary());
+                        }
+                    }
+                }
+            }
+            items
+        }
+        Err(_) => {
+            return error_response(
+                &state,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                req_id,
+                ErrorCode::Internal,
+                "Catalog lock unavailable.",
+                true,
+                None,
+            );
+        }
+    };
+    let mut resp = (StatusCode::OK, Json(summaries)).into_response();
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=300"),
+    );
+    apply_dev_cors(&mut resp, &state);
+    resp
+}
+
+async fn get_pack_by_section(
+    State(state): State<Arc<AppState>>,
+    AxumPath((snapshot_str, section_id)): AxumPath<(String, String)>,
+) -> Response {
+    let req_id = state.next_request_id();
+    let Ok(snapshot_id) = SnapshotId::parse(snapshot_str) else {
+        return error_response(
+            &state,
+            StatusCode::BAD_REQUEST,
+            req_id,
+            ErrorCode::InvalidInput,
+            "Invalid snapshot identifier.",
+            false,
+            None,
+        );
+    };
+    let idx = match state.registry.read() {
+        Ok(reg) => reg.get(&snapshot_id),
+        Err(_) => {
+            return error_response(
+                &state,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                req_id,
+                ErrorCode::Internal,
+                "Catalog lock unavailable.",
+                true,
+                None,
+            );
+        }
+    };
+    let Some(idx) = idx else {
+        return error_response(
+            &state,
+            StatusCode::NOT_FOUND,
+            req_id,
+            ErrorCode::UnknownRelease,
+            "Snapshot not found.",
+            false,
+            None,
+        );
+    };
+    if idx.state == SnapshotState::Retired {
+        return error_response(
+            &state,
+            StatusCode::GONE,
+            req_id,
+            ErrorCode::SnapshotRetired,
+            "Snapshot is retired; offline packs cannot be downloaded from retired editions.",
+            false,
+            None,
+        );
+    }
+    let Some(pack) = build_pack_for_section(&idx, &section_id) else {
+        return error_response(
+            &state,
+            StatusCode::NOT_FOUND,
+            req_id,
+            ErrorCode::UnknownRelease,
+            "Chapter section not found in snapshot.",
+            false,
+            None,
+        );
+    };
+    let mut resp = (StatusCode::OK, Json(pack)).into_response();
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=300"),
     );
     apply_dev_cors(&mut resp, &state);
     resp

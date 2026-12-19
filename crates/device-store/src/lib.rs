@@ -1,7 +1,8 @@
 //! Local-only SQLite persistence (`contracts/device.sql`), volatile SQLSTATE parsing, and public Markdown handoffs.
 
 use depth_protocol::{
-    is_valid_pg_doc_url, is_valid_sha256_hex, is_valid_sqlstate, is_valid_utc_rfc3339, Major,
+    is_valid_identifier, is_valid_pg_doc_url, is_valid_sha256_hex, is_valid_sqlstate,
+    is_valid_utc_rfc3339, pack::SignedChapterPack, Major,
 };
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,67 @@ CREATE TABLE IF NOT EXISTS review_row(
  PRIMARY KEY(run_id, decision_id)
 );
 PRAGMA user_version = 2;
+COMMIT;
+";
+pub const DEVICE_MIGRATION_V3_SQL: &str = "
+BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS investigation(
+ id TEXT PRIMARY KEY NOT NULL,
+ title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 120),
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS investigation_item(
+ investigation_id TEXT NOT NULL REFERENCES investigation(id) ON DELETE CASCADE,
+ decision_id TEXT NOT NULL REFERENCES decision(id) ON DELETE CASCADE,
+ ord INTEGER NOT NULL CHECK(ord >= 0),
+ added_at TEXT NOT NULL,
+ PRIMARY KEY(investigation_id, decision_id)
+);
+CREATE TABLE IF NOT EXISTS recall_card(
+ id TEXT PRIMARY KEY NOT NULL,
+ decision_id TEXT NOT NULL REFERENCES decision(id) ON DELETE CASCADE,
+ prompt TEXT NOT NULL CHECK(length(prompt) BETWEEN 1 AND 512),
+ answer_summary TEXT NOT NULL CHECK(length(answer_summary) BETWEEN 1 AND 2048),
+ major TEXT NOT NULL CHECK(major IN ('16','17')),
+ snapshot TEXT NOT NULL,
+ source_url TEXT NOT NULL,
+ due_at TEXT,
+ last_reviewed_at TEXT,
+ created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chapter_pack(
+ id TEXT PRIMARY KEY NOT NULL,
+ major TEXT NOT NULL CHECK(major IN ('16','17')),
+ section_id TEXT NOT NULL,
+ snapshot TEXT NOT NULL,
+ title TEXT NOT NULL,
+ source_url TEXT NOT NULL,
+ size_bytes INTEGER NOT NULL CHECK(size_bytes > 0),
+ content_sha256 TEXT NOT NULL CHECK(length(content_sha256)=64 AND content_sha256 NOT GLOB '*[^0-9a-f]*'),
+ signature_hex TEXT NOT NULL,
+ installed_at TEXT NOT NULL,
+ UNIQUE(major, section_id)
+);
+CREATE TABLE IF NOT EXISTS chapter_pack_chunk(
+ pack_id TEXT NOT NULL REFERENCES chapter_pack(id) ON DELETE CASCADE,
+ chunk_id TEXT NOT NULL,
+ ord INTEGER NOT NULL CHECK(ord >= 0),
+ heading TEXT NOT NULL,
+ source_url TEXT NOT NULL,
+ body TEXT NOT NULL,
+ sha256 TEXT NOT NULL CHECK(length(sha256)=64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
+ PRIMARY KEY(pack_id, chunk_id)
+);
+CREATE TABLE IF NOT EXISTS chapter_pack_stage(
+ id TEXT PRIMARY KEY NOT NULL,
+ major TEXT NOT NULL CHECK(major IN ('16','17')),
+ section_id TEXT NOT NULL,
+ snapshot TEXT NOT NULL,
+ payload_json TEXT NOT NULL,
+ staged_at TEXT NOT NULL
+);
+PRAGMA user_version = 3;
 COMMIT;
 ";
 pub const MAX_LIBRARY_BYTES: u64 = 50 * 1024 * 1024;
@@ -229,6 +291,84 @@ pub struct ReviewRowResultUpdate {
     pub updated_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InvestigationItemRecord {
+    pub investigation_id: String,
+    pub decision_id: String,
+    pub ord: i64,
+    pub added_at: String,
+    pub title: String,
+    pub question: String,
+    pub mode: String,
+    pub primary_major: String,
+    pub primary_snapshot: String,
+    pub primary_finding: String,
+    pub primary_source_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InvestigationRecord {
+    pub id: String,
+    pub title: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub items: Vec<InvestigationItemRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CreateRecallCardInput {
+    pub id: String,
+    pub decision_id: String,
+    pub prompt: String,
+    pub answer_summary: String,
+    pub major: String,
+    pub snapshot: String,
+    pub source_url: String,
+    pub due_at: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RecallCardRecord {
+    pub id: String,
+    pub decision_id: String,
+    pub prompt: String,
+    pub answer_summary: String,
+    pub major: String,
+    pub snapshot: String,
+    pub source_url: String,
+    pub due_at: Option<String>,
+    pub last_reviewed_at: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InstalledChapterPackSummary {
+    pub id: String,
+    pub major: String,
+    pub section_id: String,
+    pub snapshot: String,
+    pub title: String,
+    pub source_url: String,
+    pub size_bytes: u64,
+    pub content_sha256: String,
+    pub installed_at: String,
+    pub chunk_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LocalPackSearchHit {
+    pub pack_id: String,
+    pub major: String,
+    pub snapshot: String,
+    pub section_title: String,
+    pub chunk_id: String,
+    pub heading: String,
+    pub source_url: String,
+    pub excerpt: String,
+    pub sha256: String,
+}
+
 pub struct DeviceStore {
     conn: Connection,
 }
@@ -237,8 +377,8 @@ impl DeviceStore {
     pub fn open(path: &Path) -> Result<Self, DeviceStoreError> {
         let conn = Connection::open(path)?;
         let user_version: i64 = conn.query_row("PRAGMA user_version;", [], |r| r.get(0))?;
-        let backup_path = if user_version == 1 && path.exists() {
-            let bak = path.with_extension("v1.bak");
+        let backup_path = if matches!(user_version, 1 | 2) && path.exists() {
+            let bak = path.with_extension(format!("v{user_version}.bak"));
             let _ = std::fs::copy(path, &bak);
             Some(bak)
         } else {
@@ -265,6 +405,10 @@ impl DeviceStore {
         }
         if user_version < 2 {
             conn.execute_batch(DEVICE_MIGRATION_V2_SQL)?;
+            user_version = 2;
+        }
+        if user_version < 3 {
+            conn.execute_batch(DEVICE_MIGRATION_V3_SQL)?;
         }
         // Never resume background upload runs automatically after client restart (AT-F31)
         conn.execute(
@@ -799,7 +943,13 @@ impl DeviceStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch(
-            "DELETE FROM review_row;
+            "DELETE FROM chapter_pack_stage;
+             DELETE FROM chapter_pack_chunk;
+             DELETE FROM chapter_pack;
+             DELETE FROM recall_card;
+             DELETE FROM investigation_item;
+             DELETE FROM investigation;
+             DELETE FROM review_row;
              DELETE FROM review_run;
              DELETE FROM membership;
              DELETE FROM collection;
@@ -1055,6 +1205,512 @@ impl DeviceStore {
             return Err(DeviceStoreError::NotFound);
         }
         Ok(())
+    }
+
+    pub fn create_investigation(
+        &mut self,
+        id: &str,
+        title: &str,
+        created_at: &str,
+    ) -> Result<InvestigationRecord, DeviceStoreError> {
+        if !is_valid_identifier(id) || title.trim().is_empty() || title.len() > 120 {
+            return Err(DeviceStoreError::Validation("invalid investigation title or id".to_string()));
+        }
+        if !is_valid_utc_rfc3339(created_at) {
+            return Err(DeviceStoreError::Validation("invalid created_at".to_string()));
+        }
+        self.conn.execute(
+            "INSERT INTO investigation (id, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)",
+            params![id, title.trim(), created_at],
+        )?;
+        self.get_investigation(id)
+    }
+
+    pub fn get_investigation(&self, id: &str) -> Result<InvestigationRecord, DeviceStoreError> {
+        let mut inv = self
+            .conn
+            .query_row(
+                "SELECT id, title, created_at, updated_at FROM investigation WHERE id = ?1",
+                params![id],
+                |r| {
+                    Ok(InvestigationRecord {
+                        id: r.get(0)?,
+                        title: r.get(1)?,
+                        created_at: r.get(2)?,
+                        updated_at: r.get(3)?,
+                        items: Vec::new(),
+                    })
+                },
+            )
+            .optional()?
+            .ok_or(DeviceStoreError::NotFound)?;
+
+        let mut stmt = self.conn.prepare(
+            "SELECT ii.investigation_id, ii.decision_id, ii.ord, ii.added_at, d.title, d.question, d.mode
+             FROM investigation_item ii
+             JOIN decision d ON d.id = ii.decision_id
+             WHERE ii.investigation_id = ?1
+             ORDER BY ii.ord ASC",
+        )?;
+        let rows = stmt
+            .query_map(params![id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+
+        for (inv_id, dec_id, ord, added_at, title, question, mode) in rows {
+            let dec = self.get_decision(&dec_id)?;
+            let first_cap = &dec.captures[0];
+            let first_ev = &first_cap.evidence[0];
+            inv.items.push(InvestigationItemRecord {
+                investigation_id: inv_id,
+                decision_id: dec_id,
+                ord,
+                added_at,
+                title,
+                question,
+                mode,
+                primary_major: first_cap.major.clone(),
+                primary_snapshot: first_cap.snapshot.clone(),
+                primary_finding: first_cap.finding.clone(),
+                primary_source_url: first_ev.source_url.clone(),
+            });
+        }
+        Ok(inv)
+    }
+
+    pub fn list_investigations(&self) -> Result<Vec<InvestigationRecord>, DeviceStoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM investigation ORDER BY updated_at DESC, id ASC")?;
+        let ids = stmt
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            out.push(self.get_investigation(&id)?);
+        }
+        Ok(out)
+    }
+
+    pub fn attach_decision_to_investigation(
+        &mut self,
+        investigation_id: &str,
+        decision_id: &str,
+        added_at: &str,
+    ) -> Result<(), DeviceStoreError> {
+        if !is_valid_utc_rfc3339(added_at) {
+            return Err(DeviceStoreError::Validation("invalid added_at".to_string()));
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let next_ord: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(ord) + 1, 0) FROM investigation_item WHERE investigation_id = ?1",
+            params![investigation_id],
+            |r| r.get(0),
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO investigation_item (investigation_id, decision_id, ord, added_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![investigation_id, decision_id, next_ord, added_at],
+        )?;
+        tx.execute(
+            "UPDATE investigation SET updated_at = ?2 WHERE id = ?1",
+            params![investigation_id, added_at],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Reorders attached decisions atomically while preserving source links (`F34`, `AT-F34`).
+    pub fn reorder_investigation_items(
+        &mut self,
+        investigation_id: &str,
+        ordered_decision_ids: &[String],
+        updated_at: &str,
+    ) -> Result<(), DeviceStoreError> {
+        if !is_valid_utc_rfc3339(updated_at) {
+            return Err(DeviceStoreError::Validation("invalid updated_at".to_string()));
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let existing: HashSet<String> = tx
+            .prepare("SELECT decision_id FROM investigation_item WHERE investigation_id = ?1")?
+            .query_map(params![investigation_id], |r| r.get::<_, String>(0))?
+            .collect::<Result<_, _>>()?;
+        let provided: HashSet<String> = ordered_decision_ids.iter().cloned().collect();
+        if existing.len() != ordered_decision_ids.len() || existing != provided {
+            return Err(DeviceStoreError::Validation(
+                "reorder list must match attached investigation decisions".to_string(),
+            ));
+        }
+        for (ord, dec_id) in ordered_decision_ids.iter().enumerate() {
+            tx.execute(
+                "UPDATE investigation_item SET ord = ?3 WHERE investigation_id = ?1 AND decision_id = ?2",
+                params![investigation_id, dec_id, ord as i64],
+            )?;
+        }
+        tx.execute(
+            "UPDATE investigation SET updated_at = ?2 WHERE id = ?1",
+            params![investigation_id, updated_at],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn delete_investigation(&mut self, investigation_id: &str) -> Result<(), DeviceStoreError> {
+        self.conn.execute(
+            "DELETE FROM investigation WHERE id = ?1",
+            params![investigation_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn create_recall_card(
+        &mut self,
+        input: &CreateRecallCardInput,
+    ) -> Result<RecallCardRecord, DeviceStoreError> {
+        if self.db_size_bytes()? >= MAX_LIBRARY_BYTES {
+            return Err(DeviceStoreError::StorageLimitExceeded);
+        }
+        if !is_valid_identifier(&input.id)
+            || input.prompt.trim().is_empty()
+            || input.prompt.len() > 512
+            || input.answer_summary.trim().is_empty()
+            || input.answer_summary.len() > 2048
+        {
+            return Err(DeviceStoreError::Validation("invalid recall card fields".to_string()));
+        }
+        let major = Major::parse(&input.major)
+            .ok_or_else(|| DeviceStoreError::Validation("invalid recall card major".to_string()))?;
+        if !is_valid_pg_doc_url(&input.source_url, Some(major)) {
+            return Err(DeviceStoreError::Validation("invalid recall card source URL".to_string()));
+        }
+        if !is_valid_utc_rfc3339(&input.created_at) {
+            return Err(DeviceStoreError::Validation("invalid created_at".to_string()));
+        }
+        self.conn.execute(
+            "INSERT INTO recall_card (id, decision_id, prompt, answer_summary, major, snapshot, source_url, due_at, last_reviewed_at, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9)",
+            params![
+                input.id,
+                input.decision_id,
+                input.prompt.trim(),
+                input.answer_summary.trim(),
+                input.major,
+                input.snapshot,
+                input.source_url,
+                input.due_at,
+                input.created_at,
+            ],
+        )?;
+        Ok(RecallCardRecord {
+            id: input.id.clone(),
+            decision_id: input.decision_id.clone(),
+            prompt: input.prompt.trim().to_string(),
+            answer_summary: input.answer_summary.trim().to_string(),
+            major: input.major.clone(),
+            snapshot: input.snapshot.clone(),
+            source_url: input.source_url.clone(),
+            due_at: input.due_at.clone(),
+            last_reviewed_at: None,
+            created_at: input.created_at.clone(),
+        })
+    }
+
+    pub fn list_recall_cards(&self) -> Result<Vec<RecallCardRecord>, DeviceStoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, decision_id, prompt, answer_summary, major, snapshot, source_url, due_at, last_reviewed_at, created_at
+             FROM recall_card ORDER BY created_at DESC, id ASC",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(RecallCardRecord {
+                    id: r.get(0)?,
+                    decision_id: r.get(1)?,
+                    prompt: r.get(2)?,
+                    answer_summary: r.get(3)?,
+                    major: r.get(4)?,
+                    snapshot: r.get(5)?,
+                    source_url: r.get(6)?,
+                    due_at: r.get(7)?,
+                    last_reviewed_at: r.get(8)?,
+                    created_at: r.get(9)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn mark_recall_card_reviewed(
+        &mut self,
+        card_id: &str,
+        reviewed_at: &str,
+    ) -> Result<(), DeviceStoreError> {
+        if !is_valid_utc_rfc3339(reviewed_at) {
+            return Err(DeviceStoreError::Validation("invalid reviewed_at".to_string()));
+        }
+        let changed = self.conn.execute(
+            "UPDATE recall_card SET last_reviewed_at = ?2 WHERE id = ?1",
+            params![card_id, reviewed_at],
+        )?;
+        if changed == 0 {
+            return Err(DeviceStoreError::NotFound);
+        }
+        Ok(())
+    }
+
+    pub fn delete_recall_card(&mut self, card_id: &str) -> Result<(), DeviceStoreError> {
+        self.conn
+            .execute("DELETE FROM recall_card WHERE id = ?1", params![card_id])?;
+        Ok(())
+    }
+
+    /// Stages a signed, digest-verified chapter pack without disturbing the active pack (`F37`, `AT-F37`).
+    pub fn stage_chapter_pack(
+        &mut self,
+        pack: &SignedChapterPack,
+        staged_at: &str,
+    ) -> Result<String, DeviceStoreError> {
+        if self.db_size_bytes()? + pack.size_bytes >= MAX_LIBRARY_BYTES {
+            return Err(DeviceStoreError::StorageLimitExceeded);
+        }
+        if !is_valid_utc_rfc3339(staged_at) {
+            return Err(DeviceStoreError::Validation("invalid staged_at".to_string()));
+        }
+        pack.verify()
+            .map_err(|e| DeviceStoreError::Validation(e.to_string()))?;
+        let payload_json = serde_json::to_string(pack)
+            .map_err(|e| DeviceStoreError::Validation(e.to_string()))?;
+        let stage_id = format!("stage-{}-{}", pack.id, &pack.content_sha256.as_str()[..8]);
+        self.conn.execute(
+            "INSERT OR REPLACE INTO chapter_pack_stage (id, major, section_id, snapshot, payload_json, staged_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                stage_id,
+                pack.major.as_str(),
+                pack.section_id,
+                pack.snapshot.as_str(),
+                payload_json,
+                staged_at,
+            ],
+        )?;
+        Ok(stage_id)
+    }
+
+    /// Atomically promotes a staged verified pack, replacing any older pack for the same release & section (`AT-F37`).
+    pub fn commit_staged_chapter_pack(
+        &mut self,
+        stage_id: &str,
+        installed_at: &str,
+    ) -> Result<InstalledChapterPackSummary, DeviceStoreError> {
+        if !is_valid_utc_rfc3339(installed_at) {
+            return Err(DeviceStoreError::Validation("invalid installed_at".to_string()));
+        }
+        let payload_json: String = self
+            .conn
+            .query_row(
+                "SELECT payload_json FROM chapter_pack_stage WHERE id = ?1",
+                params![stage_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(DeviceStoreError::NotFound)?;
+
+        let pack: SignedChapterPack = serde_json::from_str(&payload_json)
+            .map_err(|e| DeviceStoreError::Validation(e.to_string()))?;
+        pack.verify()
+            .map_err(|e| DeviceStoreError::Validation(e.to_string()))?;
+        if self.db_size_bytes()? + pack.size_bytes >= MAX_LIBRARY_BYTES {
+            return Err(DeviceStoreError::StorageLimitExceeded);
+        }
+
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "DELETE FROM chapter_pack WHERE major = ?1 AND section_id = ?2",
+            params![pack.major.as_str(), pack.section_id],
+        )?;
+        tx.execute(
+            "INSERT INTO chapter_pack
+             (id, major, section_id, snapshot, title, source_url, size_bytes, content_sha256, signature_hex, installed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                pack.id,
+                pack.major.as_str(),
+                pack.section_id,
+                pack.snapshot.as_str(),
+                pack.title,
+                pack.source_url,
+                pack.size_bytes as i64,
+                pack.content_sha256.as_str(),
+                pack.signature_hex,
+                installed_at,
+            ],
+        )?;
+        for (ord, chunk) in pack.chunks.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO chapter_pack_chunk (pack_id, chunk_id, ord, heading, source_url, body, sha256)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    pack.id,
+                    chunk.chunk_id.as_str(),
+                    ord as i64,
+                    chunk.heading,
+                    chunk.url,
+                    chunk.body,
+                    chunk.sha256.as_str(),
+                ],
+            )?;
+        }
+        tx.execute("DELETE FROM chapter_pack_stage WHERE id = ?1", params![stage_id])?;
+        tx.commit()?;
+
+        Ok(InstalledChapterPackSummary {
+            id: pack.id,
+            major: pack.major.as_str().to_string(),
+            section_id: pack.section_id,
+            snapshot: pack.snapshot.as_str().to_string(),
+            title: pack.title,
+            source_url: pack.source_url,
+            size_bytes: pack.size_bytes,
+            content_sha256: pack.content_sha256.as_str().to_string(),
+            installed_at: installed_at.to_string(),
+            chunk_count: pack.chunks.len(),
+        })
+    }
+
+    pub fn abort_staged_chapter_pack(&mut self, stage_id: &str) -> Result<(), DeviceStoreError> {
+        self.conn
+            .execute("DELETE FROM chapter_pack_stage WHERE id = ?1", params![stage_id])?;
+        Ok(())
+    }
+
+    pub fn install_chapter_pack(
+        &mut self,
+        pack: &SignedChapterPack,
+        installed_at: &str,
+    ) -> Result<InstalledChapterPackSummary, DeviceStoreError> {
+        let stage_id = self.stage_chapter_pack(pack, installed_at)?;
+        self.commit_staged_chapter_pack(&stage_id, installed_at)
+    }
+
+    pub fn list_installed_chapter_packs(
+        &self,
+    ) -> Result<Vec<InstalledChapterPackSummary>, DeviceStoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id, p.major, p.section_id, p.snapshot, p.title, p.source_url, p.size_bytes,
+                    p.content_sha256, p.installed_at,
+                    (SELECT COUNT(*) FROM chapter_pack_chunk c WHERE c.pack_id = p.id)
+             FROM chapter_pack p
+             ORDER BY p.installed_at DESC, p.id ASC",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(InstalledChapterPackSummary {
+                    id: r.get(0)?,
+                    major: r.get(1)?,
+                    section_id: r.get(2)?,
+                    snapshot: r.get(3)?,
+                    title: r.get(4)?,
+                    source_url: r.get(5)?,
+                    size_bytes: r.get::<_, i64>(6)?.max(0) as u64,
+                    content_sha256: r.get(7)?,
+                    installed_at: r.get(8)?,
+                    chunk_count: r.get::<_, i64>(9)?.max(0) as usize,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn remove_chapter_pack(&mut self, pack_id: &str) -> Result<(), DeviceStoreError> {
+        self.conn
+            .execute("DELETE FROM chapter_pack WHERE id = ?1", params![pack_id])?;
+        Ok(())
+    }
+
+    /// Searches installed offline chapter packs using pure literal keyword lookup (`F38`, `AT-F38`).
+    /// Never calls network providers, embeddings, or LLMs.
+    pub fn search_chapter_packs_local(
+        &self,
+        major_filter: Option<&str>,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<LocalPackSearchHit>, DeviceStoreError> {
+        if let Some(m) = major_filter {
+            if Major::parse(m).is_none() {
+                return Err(DeviceStoreError::Validation("invalid major filter".to_string()));
+            }
+        }
+        let terms: Vec<String> = query
+            .split_whitespace()
+            .map(|t| t.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-'))
+            .filter(|t| !t.is_empty())
+            .map(|t| t.to_ascii_lowercase())
+            .collect();
+        if terms.is_empty() || limit == 0 {
+            return Ok(Vec::new());
+        }
+
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id, p.major, p.snapshot, p.title, c.chunk_id, c.heading, c.source_url, c.body, c.sha256
+             FROM chapter_pack_chunk c
+             JOIN chapter_pack p ON p.id = c.pack_id
+             WHERE (?1 IS NULL OR p.major = ?1)
+             ORDER BY p.major ASC, c.ord ASC, c.chunk_id ASC",
+        )?;
+        let rows = stmt
+            .query_map(params![major_filter], |r| {
+                Ok((
+                    LocalPackSearchHit {
+                        pack_id: r.get(0)?,
+                        major: r.get(1)?,
+                        snapshot: r.get(2)?,
+                        section_title: r.get(3)?,
+                        chunk_id: r.get(4)?,
+                        heading: r.get(5)?,
+                        source_url: r.get(6)?,
+                        excerpt: r.get(7)?,
+                        sha256: r.get(8)?,
+                    },
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(7)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let mut scored: Vec<(usize, LocalPackSearchHit)> = Vec::new();
+        let needle_phrase = query.trim().to_ascii_lowercase();
+        for (hit, heading, body) in rows {
+            let hay = format!("{}\n{}", heading, body).to_ascii_lowercase();
+            let mut matched = 0usize;
+            for t in &terms {
+                if hay.contains(t) {
+                    matched += 1;
+                }
+            }
+            if matched > 0 {
+                let phrase_bonus = if hay.contains(&needle_phrase) { 10 } else { 0 };
+                scored.push((matched * 10 + phrase_bonus, hit));
+            }
+        }
+        scored.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| a.1.chunk_id.cmp(&b.1.chunk_id))
+        });
+        Ok(scored.into_iter().take(limit).map(|(_, h)| h).collect())
     }
 }
 

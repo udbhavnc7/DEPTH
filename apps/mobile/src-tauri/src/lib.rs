@@ -1,10 +1,15 @@
 use depth_device_store::{
     build_public_handoff_markdown, build_public_upgrade_checklist_markdown,
-    extract_sqlstate_candidates, CollectionRecord, CreateReviewRunInput, DeviceStore,
-    ProjectRecord, PublicHandoffInput, RecentRecord, ReviewRowResultUpdate, ReviewRunRecord,
-    SaveDecisionInput, SavedDecision, SqlstateExtraction, StorageUsage,
+    extract_sqlstate_candidates, CollectionRecord, CreateRecallCardInput, CreateReviewRunInput,
+    DeviceStore, InstalledChapterPackSummary, InvestigationRecord, LocalPackSearchHit,
+    ProjectRecord, PublicHandoffInput, RecallCardRecord, RecentRecord, ReviewRowResultUpdate,
+    ReviewRunRecord, SaveDecisionInput, SavedDecision, SqlstateExtraction, StorageUsage,
 };
-use depth_protocol::{is_valid_pg_doc_url, Answer, Catalog, ErrorResponse, Query, Results};
+use depth_protocol::{
+    is_valid_pg_doc_url,
+    pack::{ChapterPackSummary, SignedChapterPack},
+    Answer, Catalog, ErrorResponse, Query, Results,
+};
 use serde::{de::DeserializeOwned, Serialize};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -360,6 +365,193 @@ async fn ask_explanation(
     Ok(answer)
 }
 
+#[tauri::command]
+fn create_investigation(
+    state: tauri::State<'_, MobileState>,
+    id: String,
+    title: String,
+    created_at: String,
+) -> Result<InvestigationRecord, String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .create_investigation(&id, &title, &created_at)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_investigations(state: tauri::State<'_, MobileState>) -> Result<Vec<InvestigationRecord>, String> {
+    let guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.list_investigations().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn attach_decision_to_investigation(
+    state: tauri::State<'_, MobileState>,
+    investigation_id: String,
+    decision_id: String,
+    added_at: String,
+) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .attach_decision_to_investigation(&investigation_id, &decision_id, &added_at)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn reorder_investigation_items(
+    state: tauri::State<'_, MobileState>,
+    investigation_id: String,
+    ordered_decision_ids: Vec<String>,
+    updated_at: String,
+) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .reorder_investigation_items(&investigation_id, &ordered_decision_ids, &updated_at)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_investigation(
+    state: tauri::State<'_, MobileState>,
+    investigation_id: String,
+) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .delete_investigation(&investigation_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn create_recall_card(
+    state: tauri::State<'_, MobileState>,
+    input: CreateRecallCardInput,
+) -> Result<RecallCardRecord, String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.create_recall_card(&input).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_recall_cards(state: tauri::State<'_, MobileState>) -> Result<Vec<RecallCardRecord>, String> {
+    let guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.list_recall_cards().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn mark_recall_card_reviewed(
+    state: tauri::State<'_, MobileState>,
+    card_id: String,
+    reviewed_at: String,
+) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .mark_recall_card_reviewed(&card_id, &reviewed_at)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_recall_card(state: tauri::State<'_, MobileState>, card_id: String) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.delete_recall_card(&card_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn fetch_available_chapter_packs(
+    state: tauri::State<'_, MobileState>,
+) -> Result<Vec<ChapterPackSummary>, String> {
+    get_json_endpoint(&state, "/v1/packs", "Chapter packs").await
+}
+
+#[tauri::command]
+async fn download_chapter_pack_for_staging(
+    state: tauri::State<'_, MobileState>,
+    snapshot: String,
+    section_id: String,
+) -> Result<SignedChapterPack, String> {
+    let path = format!("/v1/packs/{snapshot}/{section_id}");
+    let pack: SignedChapterPack = get_json_endpoint(&state, &path, "Chapter pack").await?;
+    pack.verify().map_err(|e| e.to_string())?;
+    Ok(pack)
+}
+
+#[tauri::command]
+fn stage_chapter_pack(
+    state: tauri::State<'_, MobileState>,
+    pack: SignedChapterPack,
+    staged_at: String,
+) -> Result<String, String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .stage_chapter_pack(&pack, &staged_at)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn commit_staged_chapter_pack(
+    state: tauri::State<'_, MobileState>,
+    stage_id: String,
+    installed_at: String,
+) -> Result<InstalledChapterPackSummary, String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .commit_staged_chapter_pack(&stage_id, &installed_at)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn abort_staged_chapter_pack(
+    state: tauri::State<'_, MobileState>,
+    stage_id: String,
+) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .abort_staged_chapter_pack(&stage_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn install_chapter_pack(
+    state: tauri::State<'_, MobileState>,
+    pack: SignedChapterPack,
+    installed_at: String,
+) -> Result<InstalledChapterPackSummary, String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .install_chapter_pack(&pack, &installed_at)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_installed_chapter_packs(
+    state: tauri::State<'_, MobileState>,
+) -> Result<Vec<InstalledChapterPackSummary>, String> {
+    let guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .list_installed_chapter_packs()
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn remove_chapter_pack(
+    state: tauri::State<'_, MobileState>,
+    pack_id: String,
+) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.remove_chapter_pack(&pack_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn search_chapter_packs_local(
+    state: tauri::State<'_, MobileState>,
+    major_filter: Option<String>,
+    query: String,
+    limit: usize,
+) -> Result<Vec<LocalPackSearchHit>, String> {
+    let guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .search_chapter_packs_local(major_filter.as_deref(), &query, limit)
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -417,6 +609,24 @@ pub fn run() {
             fetch_corpora,
             search_passages,
             ask_explanation,
+            create_investigation,
+            list_investigations,
+            attach_decision_to_investigation,
+            reorder_investigation_items,
+            delete_investigation,
+            create_recall_card,
+            list_recall_cards,
+            mark_recall_card_reviewed,
+            delete_recall_card,
+            fetch_available_chapter_packs,
+            download_chapter_pack_for_staging,
+            stage_chapter_pack,
+            commit_staged_chapter_pack,
+            abort_staged_chapter_pack,
+            install_chapter_pack,
+            list_installed_chapter_packs,
+            remove_chapter_pack,
+            search_chapter_packs_local,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DEPTH application");

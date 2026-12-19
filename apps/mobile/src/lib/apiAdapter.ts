@@ -3,15 +3,19 @@ import {
   type Answer,
   type ApiError,
   type Catalog,
+  type ChapterPackSummary,
   type Major,
   type Query,
   type Results,
   type Scope,
+  type SignedChapterPack,
   validateAnswer,
   validateApiError,
   validateCatalog,
+  validateChapterPackSummaries,
   validateQuery,
   validateResults,
+  validateSignedChapterPack,
 } from "./protocol";
 import type { SearchAdapter } from "./fixtureAdapter";
 
@@ -119,6 +123,28 @@ export function createTauriApiAdapter(): SearchAdapter {
         throw new Error("Scope mismatch in explanation response.");
       }
       return validated;
+    },
+
+    async fetchChapterPacks(signal?: AbortSignal): Promise<ChapterPackSummary[]> {
+      const raw = await invokeWithAbort<unknown>(
+        "fetch_available_chapter_packs",
+        undefined,
+        signal
+      );
+      return validateChapterPackSummaries(raw);
+    },
+
+    async downloadChapterPack(
+      snapshot: string,
+      sectionId: string,
+      signal?: AbortSignal
+    ): Promise<SignedChapterPack> {
+      const raw = await invokeWithAbort<unknown>(
+        "download_chapter_pack_for_staging",
+        { snapshot, sectionId },
+        signal
+      );
+      return validateSignedChapterPack(raw);
     },
   };
 }
@@ -255,6 +281,54 @@ export function createApiAdapter(origin: string): SearchAdapter {
         throw new Error("Scope mismatch in explanation response.");
       }
       return validated;
+    },
+
+    async fetchChapterPacks(signal?: AbortSignal): Promise<ChapterPackSummary[]> {
+      if (isTauriRuntime()) {
+        try {
+          const raw = await invoke<unknown>("fetch_available_chapter_packs");
+          return validateChapterPackSummaries(raw);
+        } catch {
+          // Fall back when native env did not set DEPTH_API_ORIGIN
+        }
+      }
+      const res = await fetch(`${cleanOrigin}/v1/packs`, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) return parseError(res);
+      const raw: unknown = await res.json();
+      return validateChapterPackSummaries(raw);
+    },
+
+    async downloadChapterPack(
+      snapshot: string,
+      sectionId: string,
+      signal?: AbortSignal
+    ): Promise<SignedChapterPack> {
+      if (isTauriRuntime()) {
+        try {
+          const raw = await invoke<unknown>("download_chapter_pack_for_staging", {
+            snapshot,
+            sectionId,
+          });
+          return validateSignedChapterPack(raw);
+        } catch {
+          // Fall back when native env did not set DEPTH_API_ORIGIN
+        }
+      }
+      const res = await fetch(
+        `${cleanOrigin}/v1/packs/${encodeURIComponent(snapshot)}/${encodeURIComponent(sectionId)}`,
+        {
+          method: "GET",
+          headers: { Accept: "application/json" },
+          ...(signal ? { signal } : {}),
+        }
+      );
+      if (!res.ok) return parseError(res);
+      const raw: unknown = await res.json();
+      return validateSignedChapterPack(raw);
     },
   };
 }

@@ -38,7 +38,10 @@ import {
   createDefaultDeviceStore,
   type CollectionRecord,
   type DeviceStoreClient,
+  type InstalledChapterPackSummary,
+  type InvestigationRecord,
   type ProjectRecord,
+  type RecallCardRecord,
   type RecentRecord,
   type ReviewRunRecord,
   type SaveDecisionInput,
@@ -186,6 +189,9 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
   const [decisions, setDecisions] = useState<SavedDecision[]>([]);
   const [collections, setCollections] = useState<CollectionRecord[]>([]);
   const [reviewRuns, setReviewRuns] = useState<ReviewRunRecord[]>([]);
+  const [investigations, setInvestigations] = useState<InvestigationRecord[]>([]);
+  const [recallCards, setRecallCards] = useState<RecallCardRecord[]>([]);
+  const [installedPacks, setInstalledPacks] = useState<InstalledChapterPackSummary[]>([]);
   const [recents, setRecents] = useState<RecentRecord[]>([]);
   const [storageUsage, setStorageUsage] = useState<StorageUsage | null>(null);
 
@@ -196,19 +202,26 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
   const compareGenRef = useRef<number>(0);
 
   const refreshLocalData = useCallback(async () => {
-    const [projList, decList, colList, recList, runList, usage] = await Promise.all([
-      storeClient.listProjects(),
-      storeClient.searchSavedDecisions({}),
-      storeClient.listCollections(),
-      storeClient.listRecentSearches(),
-      storeClient.listReviewRuns(),
-      storeClient.storageUsage(),
-    ]);
+    const [projList, decList, colList, recList, runList, invList, cardList, packList, usage] =
+      await Promise.all([
+        storeClient.listProjects(),
+        storeClient.searchSavedDecisions({}),
+        storeClient.listCollections(),
+        storeClient.listRecentSearches(),
+        storeClient.listReviewRuns(),
+        storeClient.listInvestigations(),
+        storeClient.listRecallCards(),
+        storeClient.listInstalledChapterPacks(),
+        storeClient.storageUsage(),
+      ]);
     setProjects(projList);
     setDecisions(decList);
     setCollections(colList);
     setRecents(recList);
     setReviewRuns(runList);
+    setInvestigations(invList);
+    setRecallCards(cardList);
+    setInstalledPacks(packList);
     setStorageUsage(usage);
   }, [storeClient]);
 
@@ -997,6 +1010,9 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
               decisions={decisions}
               collections={collections}
               reviewRuns={reviewRuns}
+              investigations={investigations}
+              recallCards={recallCards}
+              installedPacks={installedPacks}
               catalog={catalog}
               adapter={activeAdapter}
               deviceStore={storeClient}
@@ -1005,6 +1021,13 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
               onRefreshCatalog={refreshCatalog}
               onOpenEvidence={handleOpenSource}
               onOpenHandoff={(md) => setHandoffMarkdown(md)}
+              onConfirmFollowUp={(targetMajor, confirmedQuestion) => {
+                cancelAllInflight();
+                setActiveScope(targetMajor, profileName, activeProjectId);
+                setQuestion(confirmedQuestion);
+                setActiveTab("search");
+                void executeSearch(targetMajor, null, confirmedQuestion);
+              }}
             />
           </>
         )}

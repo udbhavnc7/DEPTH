@@ -1,6 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntime } from "./apiAdapter";
-import { isValidPgDocUrl, type Catalog, type Major, type Results } from "./protocol";
+import {
+  isValidPgDocUrl,
+  validateSignedChapterPack,
+  type Catalog,
+  type Major,
+  type Results,
+  type SignedChapterPack,
+} from "./protocol";
 
 export const MAX_ERROR_PASTE_BYTES = 8 * 1024;
 export const MAX_RECENT_ITEMS = 30;
@@ -153,6 +160,69 @@ export interface ChangedDecisionItem {
   priorSnapshot: string;
   reason: "newer_snapshot" | "retired_snapshot";
   currentSnapshot: string;
+}
+
+export interface InvestigationItemRecord {
+  investigation_id: string;
+  decision_id: string;
+  ord: number;
+  added_at: string;
+  title: string;
+  question: string;
+  mode: "text" | "sqlstate";
+  primary_major: Major;
+  primary_snapshot: string;
+  primary_finding: string;
+  primary_source_url: string;
+}
+
+export interface InvestigationRecord {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  items: InvestigationItemRecord[];
+}
+
+export interface CreateRecallCardInput {
+  id: string;
+  decision_id: string;
+  prompt: string;
+  answer_summary: string;
+  major: Major;
+  snapshot: string;
+  source_url: string;
+  due_at: string | null;
+  created_at: string;
+}
+
+export interface RecallCardRecord extends CreateRecallCardInput {
+  last_reviewed_at: string | null;
+}
+
+export interface InstalledChapterPackSummary {
+  id: string;
+  major: Major;
+  section_id: string;
+  snapshot: string;
+  title: string;
+  source_url: string;
+  size_bytes: number;
+  content_sha256: string;
+  installed_at: string;
+  chunk_count: number;
+}
+
+export interface LocalPackSearchHit {
+  pack_id: string;
+  major: Major;
+  snapshot: string;
+  section_title: string;
+  chunk_id: string;
+  heading: string;
+  source_url: string;
+  excerpt: string;
+  sha256: string;
 }
 
 export function extractSqlstateCandidatesLocal(rawPaste: string): SqlstateExtraction {
@@ -370,6 +440,67 @@ export interface DeviceStoreClient {
   ): Promise<void>;
   setReviewRunStatus(runId: string, status: ReviewRunStatus, updatedAt: string): Promise<void>;
   previewUpgradeChecklist(run: ReviewRunRecord): Promise<string>;
+  createInvestigation(id: string, title: string, createdAt: string): Promise<InvestigationRecord>;
+  listInvestigations(): Promise<InvestigationRecord[]>;
+  attachDecisionToInvestigation(
+    investigationId: string,
+    decisionId: string,
+    addedAt: string
+  ): Promise<void>;
+  reorderInvestigationItems(
+    investigationId: string,
+    orderedDecisionIds: string[],
+    updatedAt: string
+  ): Promise<void>;
+  deleteInvestigation(investigationId: string): Promise<void>;
+  createRecallCard(input: CreateRecallCardInput): Promise<RecallCardRecord>;
+  listRecallCards(): Promise<RecallCardRecord[]>;
+  markRecallCardReviewed(cardId: string, reviewedAt: string): Promise<void>;
+  deleteRecallCard(cardId: string): Promise<void>;
+  stageChapterPack(pack: SignedChapterPack, stagedAt: string): Promise<string>;
+  commitStagedChapterPack(
+    stageId: string,
+    installedAt: string
+  ): Promise<InstalledChapterPackSummary>;
+  abortStagedChapterPack(stageId: string): Promise<void>;
+  installChapterPack(
+    pack: SignedChapterPack,
+    installedAt: string
+  ): Promise<InstalledChapterPackSummary>;
+  listInstalledChapterPacks(): Promise<InstalledChapterPackSummary[]>;
+  removeChapterPack(packId: string): Promise<void>;
+  searchChapterPacksLocal(
+    majorFilter: Major | null,
+    query: string,
+    limit?: number
+  ): Promise<LocalPackSearchHit[]>;
+}
+
+async function sha256HexBrowser(input: Uint8Array): Promise<string | null> {
+  if (!globalThis.crypto?.subtle) return null;
+  const copy = new Uint8Array(input.byteLength);
+  copy.set(input);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", copy);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function verifyPackInMemory(pack: SignedChapterPack): Promise<void> {
+  validateSignedChapterPack(pack);
+  const encoder = new TextEncoder();
+  let totalBytes = 0;
+  for (const ch of pack.chunks) {
+    const bytes = encoder.encode(ch.body);
+    totalBytes += bytes.byteLength;
+    const hex = await sha256HexBrowser(bytes);
+    if (hex && hex !== ch.sha256) {
+      throw new Error(`Tampered chapter chunk '${ch.chunk_id}': SHA-256 mismatch.`);
+    }
+  }
+  if (pack.size_bytes < totalBytes) {
+    throw new Error("Tampered chapter pack size_bytes.");
+  }
 }
 
 export function createMemoryDeviceStore(): DeviceStoreClient {
@@ -394,6 +525,10 @@ export function createMemoryDeviceStore(): DeviceStoreClient {
   ];
   let recents: RecentRecord[] = [];
   let reviewRuns: ReviewRunRecord[] = [];
+  let investigations: InvestigationRecord[] = [];
+  let recallCards: RecallCardRecord[] = [];
+  let installedPacks: Array<{ summary: InstalledChapterPackSummary; pack: SignedChapterPack }> = [];
+  const stagedPacks = new Map<string, SignedChapterPack>();
 
   return {
     async listProjects() {
@@ -489,6 +624,10 @@ export function createMemoryDeviceStore(): DeviceStoreClient {
       collections = [];
       recents = [];
       reviewRuns = [];
+      investigations = [];
+      recallCards = [];
+      installedPacks = [];
+      stagedPacks.clear();
     },
     async inspectErrorPaste(rawPaste) {
       return extractSqlstateCandidatesLocal(rawPaste);
@@ -573,6 +712,169 @@ export function createMemoryDeviceStore(): DeviceStoreClient {
     async previewUpgradeChecklist(run) {
       return buildPublicUpgradeChecklistLocal(run);
     },
+    async createInvestigation(id, title, createdAt) {
+      const clean = title.trim();
+      if (!clean) throw new Error("Investigation title required.");
+      const inv: InvestigationRecord = {
+        id,
+        title: clean,
+        created_at: createdAt,
+        updated_at: createdAt,
+        items: [],
+      };
+      investigations = [inv, ...investigations];
+      return structuredClone(inv);
+    },
+    async listInvestigations() {
+      return structuredClone(investigations);
+    },
+    async attachDecisionToInvestigation(investigationId, decisionId, addedAt) {
+      const dec = decisions.find((d) => d.id === decisionId);
+      if (!dec) throw new Error("Decision not found.");
+      const firstCap = dec.captures[0]!;
+      const firstEv = firstCap.evidence[0]!;
+      investigations = investigations.map((inv) => {
+        if (inv.id !== investigationId) return inv;
+        if (inv.items.some((i) => i.decision_id === decisionId)) return inv;
+        const item: InvestigationItemRecord = {
+          investigation_id: investigationId,
+          decision_id: decisionId,
+          ord: inv.items.length,
+          added_at: addedAt,
+          title: dec.title,
+          question: dec.question,
+          mode: dec.mode,
+          primary_major: firstCap.major,
+          primary_snapshot: firstCap.snapshot,
+          primary_finding: firstCap.finding,
+          primary_source_url: firstEv.source_url,
+        };
+        return {
+          ...inv,
+          updated_at: addedAt,
+          items: [...inv.items, item],
+        };
+      });
+    },
+    async reorderInvestigationItems(investigationId, orderedDecisionIds, updatedAt) {
+      investigations = investigations.map((inv) => {
+        if (inv.id !== investigationId) return inv;
+        if (inv.items.length !== orderedDecisionIds.length) {
+          throw new Error("Reorder list length mismatch.");
+        }
+        const byId = new Map(inv.items.map((it) => [it.decision_id, it]));
+        const reordered = orderedDecisionIds.map((id, ord) => {
+          const item = byId.get(id);
+          if (!item) throw new Error(`Unknown decision '${id}' in reorder list.`);
+          return { ...item, ord };
+        });
+        return { ...inv, updated_at: updatedAt, items: reordered };
+      });
+    },
+    async deleteInvestigation(investigationId) {
+      investigations = investigations.filter((inv) => inv.id !== investigationId);
+    },
+    async createRecallCard(input) {
+      const card: RecallCardRecord = { ...structuredClone(input), last_reviewed_at: null };
+      recallCards = [card, ...recallCards];
+      return structuredClone(card);
+    },
+    async listRecallCards() {
+      return structuredClone(recallCards);
+    },
+    async markRecallCardReviewed(cardId, reviewedAt) {
+      recallCards = recallCards.map((c) =>
+        c.id === cardId ? { ...c, last_reviewed_at: reviewedAt } : c
+      );
+    },
+    async deleteRecallCard(cardId) {
+      recallCards = recallCards.filter((c) => c.id !== cardId);
+    },
+    async stageChapterPack(pack) {
+      await verifyPackInMemory(pack);
+      const stageId = `stage-${pack.id}-${pack.content_sha256.slice(0, 8)}`;
+      stagedPacks.set(stageId, structuredClone(pack));
+      return stageId;
+    },
+    async commitStagedChapterPack(stageId, installedAt) {
+      const pack = stagedPacks.get(stageId);
+      if (!pack) throw new Error("Staged chapter pack not found.");
+      await verifyPackInMemory(pack);
+      const summary: InstalledChapterPackSummary = {
+        id: pack.id,
+        major: pack.major,
+        section_id: pack.section_id,
+        snapshot: pack.snapshot,
+        title: pack.title,
+        source_url: pack.source_url,
+        size_bytes: pack.size_bytes,
+        content_sha256: pack.content_sha256,
+        installed_at: installedAt,
+        chunk_count: pack.chunks.length,
+      };
+      installedPacks = [
+        { summary, pack: structuredClone(pack) },
+        ...installedPacks.filter(
+          (entry) =>
+            !(entry.summary.major === pack.major && entry.summary.section_id === pack.section_id)
+        ),
+      ];
+      stagedPacks.delete(stageId);
+      return structuredClone(summary);
+    },
+    async abortStagedChapterPack(stageId) {
+      stagedPacks.delete(stageId);
+    },
+    async installChapterPack(pack, installedAt) {
+      const stageId = await this.stageChapterPack(pack, installedAt);
+      return this.commitStagedChapterPack(stageId, installedAt);
+    },
+    async listInstalledChapterPacks() {
+      return installedPacks.map((entry) => structuredClone(entry.summary));
+    },
+    async removeChapterPack(packId) {
+      installedPacks = installedPacks.filter((entry) => entry.summary.id !== packId);
+    },
+    async searchChapterPacksLocal(majorFilter, query, limit = 10) {
+      const terms = query
+        .split(/\s+/)
+        .map((t) => t.replace(/^[^A-Za-z0-9_-]+|[^A-Za-z0-9_-]+$/g, "").toLowerCase())
+        .filter(Boolean);
+      if (terms.length === 0 || limit <= 0) return [];
+      const phrase = query.trim().toLowerCase();
+      const scored: Array<{ score: number; hit: LocalPackSearchHit }> = [];
+      for (const entry of installedPacks) {
+        if (majorFilter && entry.summary.major !== majorFilter) continue;
+        for (const chunk of entry.pack.chunks) {
+          const hay = `${chunk.heading}\n${chunk.body}`.toLowerCase();
+          let matched = 0;
+          for (const t of terms) {
+            if (hay.includes(t)) matched += 1;
+          }
+          if (matched > 0) {
+            const score = matched * 10 + (hay.includes(phrase) ? 10 : 0);
+            scored.push({
+              score,
+              hit: {
+                pack_id: entry.summary.id,
+                major: entry.summary.major,
+                snapshot: entry.summary.snapshot,
+                section_title: entry.summary.title,
+                chunk_id: chunk.chunk_id,
+                heading: chunk.heading,
+                source_url: chunk.url,
+                excerpt: chunk.body,
+                sha256: chunk.sha256,
+              },
+            });
+          }
+        }
+      }
+      scored.sort(
+        (a, b) => b.score - a.score || a.hit.chunk_id.localeCompare(b.hit.chunk_id)
+      );
+      return scored.slice(0, limit).map((s) => s.hit);
+    },
   };
 }
 
@@ -612,6 +914,30 @@ export function createTauriDeviceStore(): DeviceStoreClient {
     setReviewRunStatus: (runId, status, updatedAt) =>
       invoke("set_review_run_status", { runId, status, updatedAt }),
     previewUpgradeChecklist: (run) => invoke("preview_upgrade_checklist", { run }),
+    createInvestigation: (id, title, createdAt) =>
+      invoke("create_investigation", { id, title, createdAt }),
+    listInvestigations: () => invoke("list_investigations"),
+    attachDecisionToInvestigation: (investigationId, decisionId, addedAt) =>
+      invoke("attach_decision_to_investigation", { investigationId, decisionId, addedAt }),
+    reorderInvestigationItems: (investigationId, orderedDecisionIds, updatedAt) =>
+      invoke("reorder_investigation_items", { investigationId, orderedDecisionIds, updatedAt }),
+    deleteInvestigation: (investigationId) =>
+      invoke("delete_investigation", { investigationId }),
+    createRecallCard: (input) => invoke("create_recall_card", { input }),
+    listRecallCards: () => invoke("list_recall_cards"),
+    markRecallCardReviewed: (cardId, reviewedAt) =>
+      invoke("mark_recall_card_reviewed", { cardId, reviewedAt }),
+    deleteRecallCard: (cardId) => invoke("delete_recall_card", { cardId }),
+    stageChapterPack: (pack, stagedAt) => invoke("stage_chapter_pack", { pack, stagedAt }),
+    commitStagedChapterPack: (stageId, installedAt) =>
+      invoke("commit_staged_chapter_pack", { stageId, installedAt }),
+    abortStagedChapterPack: (stageId) => invoke("abort_staged_chapter_pack", { stageId }),
+    installChapterPack: (pack, installedAt) =>
+      invoke("install_chapter_pack", { pack, installedAt }),
+    listInstalledChapterPacks: () => invoke("list_installed_chapter_packs"),
+    removeChapterPack: (packId) => invoke("remove_chapter_pack", { packId }),
+    searchChapterPacksLocal: (majorFilter, query, limit = 10) =>
+      invoke("search_chapter_packs_local", { majorFilter, query, limit }),
   };
 }
 

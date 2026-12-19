@@ -117,6 +117,32 @@ export interface ApiError {
   retryable: boolean;
 }
 
+export interface PackChunk {
+  chunk_id: string;
+  heading: string;
+  url: string;
+  body: string;
+  sha256: string;
+}
+
+export interface ChapterPackSummary {
+  id: string;
+  product: Product;
+  major: Major;
+  snapshot: string;
+  section_id: string;
+  title: string;
+  source_url: string;
+  captured_at: string;
+  size_bytes: number;
+  content_sha256: string;
+}
+
+export interface SignedChapterPack extends ChapterPackSummary {
+  signature_hex: string;
+  chunks: PackChunk[];
+}
+
 const IDENTIFIER_RE = /^[A-Za-z0-9_.-]{1,100}$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const SQLSTATE_RE = /^[0-9A-Z]{5}$/;
@@ -334,4 +360,88 @@ export function validateApiError(raw: unknown): ApiError {
   assert(typeof obj.message === "string" && obj.message.length >= 1 && obj.message.length <= 256, "ApiError: invalid message");
   assert(typeof obj.retryable === "boolean", "ApiError: invalid retryable");
   return obj as unknown as ApiError;
+}
+
+function validatePackSummaryFields(obj: Record<string, unknown>, label: string): void {
+  assert(typeof obj.id === "string" && IDENTIFIER_RE.test(obj.id), `${label}: invalid id`);
+  assert(obj.product === "postgresql", `${label}: unsupported product`);
+  assert(obj.major === "16" || obj.major === "17", `${label}: invalid major`);
+  assert(
+    typeof obj.snapshot === "string" && IDENTIFIER_RE.test(obj.snapshot),
+    `${label}: invalid snapshot`
+  );
+  assert(
+    typeof obj.section_id === "string" && IDENTIFIER_RE.test(obj.section_id),
+    `${label}: invalid section_id`
+  );
+  assert(typeof obj.title === "string" && obj.title.trim().length > 0, `${label}: invalid title`);
+  assert(
+    typeof obj.source_url === "string" && isValidPgDocUrl(obj.source_url, obj.major),
+    `${label}: invalid source_url`
+  );
+  assert(
+    typeof obj.captured_at === "string" && !Number.isNaN(Date.parse(obj.captured_at)),
+    `${label}: invalid captured_at`
+  );
+  assert(typeof obj.size_bytes === "number" && obj.size_bytes > 0, `${label}: invalid size_bytes`);
+  assert(
+    typeof obj.content_sha256 === "string" && SHA256_RE.test(obj.content_sha256),
+    `${label}: invalid content_sha256`
+  );
+}
+
+export function validateChapterPackSummaries(raw: unknown): ChapterPackSummary[] {
+  assert(Array.isArray(raw), "ChapterPackSummary[] must be an array");
+  for (const item of raw) {
+    assert(typeof item === "object" && item !== null && !Array.isArray(item), "ChapterPackSummary must be object");
+    const obj = item as Record<string, unknown>;
+    assertExactKeys(
+      obj,
+      ["id", "product", "major", "snapshot", "section_id", "title", "source_url", "captured_at", "size_bytes", "content_sha256"],
+      "ChapterPackSummary"
+    );
+    validatePackSummaryFields(obj, "ChapterPackSummary");
+  }
+  return raw as ChapterPackSummary[];
+}
+
+export function validateSignedChapterPack(raw: unknown): SignedChapterPack {
+  assert(typeof raw === "object" && raw !== null && !Array.isArray(raw), "SignedChapterPack must be object");
+  const obj = raw as Record<string, unknown>;
+  assertExactKeys(
+    obj,
+    [
+      "id",
+      "product",
+      "major",
+      "snapshot",
+      "section_id",
+      "title",
+      "source_url",
+      "captured_at",
+      "size_bytes",
+      "content_sha256",
+      "signature_hex",
+      "chunks",
+    ],
+    "SignedChapterPack"
+  );
+  validatePackSummaryFields(obj, "SignedChapterPack");
+  const major = obj.major as Major;
+  assert(
+    typeof obj.signature_hex === "string" && /^[0-9a-f]{128}$/.test(obj.signature_hex),
+    "SignedChapterPack: invalid signature_hex"
+  );
+  assert(Array.isArray(obj.chunks) && obj.chunks.length > 0, "SignedChapterPack: empty chunks");
+  for (const c of obj.chunks) {
+    assert(typeof c === "object" && c !== null && !Array.isArray(c), "PackChunk must be object");
+    const ch = c as Record<string, unknown>;
+    assertExactKeys(ch, ["chunk_id", "heading", "url", "body", "sha256"], "PackChunk");
+    assert(typeof ch.chunk_id === "string" && IDENTIFIER_RE.test(ch.chunk_id), "PackChunk: invalid chunk_id");
+    assert(typeof ch.heading === "string" && ch.heading.trim().length > 0, "PackChunk: invalid heading");
+    assert(typeof ch.url === "string" && isValidPgDocUrl(ch.url, major), "PackChunk: invalid url");
+    assert(typeof ch.body === "string" && ch.body.length > 0, "PackChunk: empty body");
+    assert(typeof ch.sha256 === "string" && SHA256_RE.test(ch.sha256), "PackChunk: invalid sha256");
+  }
+  return obj as unknown as SignedChapterPack;
 }

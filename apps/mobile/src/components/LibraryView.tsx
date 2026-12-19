@@ -12,18 +12,27 @@ import {
   collectChangedDecisions,
   type CollectionRecord,
   type DeviceStoreClient,
+  type InstalledChapterPackSummary,
+  type InvestigationRecord,
+  type RecallCardRecord,
   type ReviewRunRecord,
   type SavedDecision,
 } from "../lib/deviceStore";
 import type { SearchAdapter } from "../lib/fixtureAdapter";
 import type { Catalog, Hit, Major, Results, Scope } from "../lib/protocol";
 import { buildPublicHandoffMarkdownLocal } from "../lib/deviceStore";
+import { ChapterPacksView } from "./ChapterPacksView";
+import { InvestigationsView } from "./InvestigationsView";
+import { RecallView } from "./RecallView";
 import { UpgradeWorkspace } from "./UpgradeWorkspace";
 
 interface LibraryViewProps {
   decisions: SavedDecision[];
   collections: CollectionRecord[];
   reviewRuns?: ReviewRunRecord[];
+  investigations?: InvestigationRecord[];
+  recallCards?: RecallCardRecord[];
+  installedPacks?: InstalledChapterPackSummary[];
   catalog: Catalog | null;
   adapter: SearchAdapter | null;
   deviceStore: DeviceStoreClient;
@@ -32,12 +41,16 @@ interface LibraryViewProps {
   onRefreshCatalog?: () => Promise<void>;
   onOpenEvidence: (hit: Hit, scope: Scope, capturedAt: string, triggerEl: HTMLButtonElement) => void;
   onOpenHandoff: (markdown: string) => void;
+  onConfirmFollowUp?: (major: Major, questionText: string) => void;
 }
 
 export function LibraryView({
   decisions,
   collections,
   reviewRuns = [],
+  investigations = [],
+  recallCards = [],
+  installedPacks = [],
   catalog,
   adapter,
   deviceStore,
@@ -46,8 +59,11 @@ export function LibraryView({
   onRefreshCatalog,
   onOpenEvidence,
   onOpenHandoff,
+  onConfirmFollowUp,
 }: LibraryViewProps) {
-  const [subView, setSubView] = useState<"decisions" | "review" | "inbox">("decisions");
+  const [subView, setSubView] = useState<
+    "decisions" | "review" | "inbox" | "investigations" | "recall" | "packs"
+  >("decisions");
   const [filterText, setFilterText] = useState("");
   const [majorFilter, setMajorFilter] = useState<Major | "all">("all");
   const [collectionFilter, setCollectionFilter] = useState<string | "all">("all");
@@ -151,9 +167,48 @@ export function LibraryView({
         >
           Change Inbox ({changedCount})
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subView === "investigations"}
+          onClick={() => setSubView("investigations")}
+          className={`min-h-12 rounded-xl border px-3.5 text-sm font-semibold ${
+            subView === "investigations"
+              ? "border-[var(--depth-action-fill)] bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)]"
+              : "border-[var(--depth-line)] text-[var(--depth-ink)]"
+          }`}
+        >
+          Investigations ({investigations.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subView === "recall"}
+          onClick={() => setSubView("recall")}
+          className={`min-h-12 rounded-xl border px-3.5 text-sm font-semibold ${
+            subView === "recall"
+              ? "border-[var(--depth-action-fill)] bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)]"
+              : "border-[var(--depth-line)] text-[var(--depth-ink)]"
+          }`}
+        >
+          Recall ({recallCards.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subView === "packs"}
+          onClick={() => setSubView("packs")}
+          className={`min-h-12 rounded-xl border px-3.5 text-sm font-semibold ${
+            subView === "packs"
+              ? "border-[var(--depth-action-fill)] bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)]"
+              : "border-[var(--depth-line)] text-[var(--depth-ink)]"
+          }`}
+        >
+          Offline Packs ({installedPacks.length})
+        </button>
       </div>
 
-      {subView !== "decisions" ? (
+      {subView === "review" || subView === "inbox" ? (
         <UpgradeWorkspace
           mode={subView === "inbox" ? "inbox" : "review"}
           decisions={decisions}
@@ -166,6 +221,31 @@ export function LibraryView({
           {...(onRefreshCatalog ? { onRefreshCatalog } : {})}
           onOpenHandoff={onOpenHandoff}
           onStageFromInbox={() => setSubView("review")}
+        />
+      ) : subView === "investigations" ? (
+        <InvestigationsView
+          investigations={investigations}
+          decisions={decisions}
+          deviceStore={deviceStore}
+          onRefresh={onRefresh}
+          onConfirmFollowUp={(major, questionText) => {
+            onConfirmFollowUp?.(major, questionText);
+          }}
+        />
+      ) : subView === "recall" ? (
+        <RecallView
+          cards={recallCards}
+          decisions={decisions}
+          catalog={catalog}
+          deviceStore={deviceStore}
+          onRefresh={onRefresh}
+        />
+      ) : subView === "packs" ? (
+        <ChapterPacksView
+          installedPacks={installedPacks}
+          adapter={adapter}
+          deviceStore={deviceStore}
+          onRefresh={onRefresh}
         />
       ) : (
         <>

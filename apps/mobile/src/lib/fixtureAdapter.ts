@@ -7,10 +7,12 @@ import results17Json from "../../../../contracts/examples/results17.json";
 import {
   type Answer,
   type Catalog,
+  type ChapterPackSummary,
   type Major,
   type Query,
   type Results,
   type Scope,
+  type SignedChapterPack,
   validateAnswer,
   validateCatalog,
   validateQuery,
@@ -22,6 +24,12 @@ export interface SearchAdapter {
   getCatalog(signal?: AbortSignal): Promise<Catalog>;
   search(query: Query, signal?: AbortSignal): Promise<Results>;
   ask?(query: Query, signal?: AbortSignal): Promise<Answer>;
+  fetchChapterPacks?(signal?: AbortSignal): Promise<ChapterPackSummary[]>;
+  downloadChapterPack?(
+    snapshot: string,
+    sectionId: string,
+    signal?: AbortSignal
+  ): Promise<SignedChapterPack>;
 }
 
 const FIXTURE_CATALOG: Catalog = validateCatalog(catalogJson);

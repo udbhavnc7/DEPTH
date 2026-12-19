@@ -762,3 +762,247 @@ describe("DEPTH R2 upgrade workspace acceptance scenarios (T19: F29–F33)", () 
     });
   });
 });
+
+describe("DEPTH R2 extensions acceptance scenarios (T20–T21: F34–F38)", () => {
+  const sampleHit16 = validateResults(results16Json).hits[0]!;
+
+  async function sha256Hex(text: string): Promise<string> {
+    const buf = new TextEncoder().encode(text);
+    const digest = await crypto.subtle.digest("SHA-256", buf);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  it("AT-F34, AT-F35 & AT-F36: investigations attach and reorder with intact sources, preview standalone follow-up, and reveal recall cards with newer-snapshot status", async () => {
+    resetStore();
+    const user = userEvent.setup();
+    const devStore = createMemoryDeviceStore();
+
+    for (const [idx, title, q] of [
+      [1, "First finding", "Can MERGE use RETURNING?"],
+      [2, "Second finding", "What causes 23505?"],
+    ] as const) {
+      await devStore.saveDecision({
+        id: `dec-ext-${idx}`,
+        save_key: `key-ext-${idx}`,
+        project_id: "proj-prod",
+        prior_id: null,
+        title,
+        question: q,
+        mode: "text",
+        saved_at: `2026-12-18T00:0${idx}:00Z`,
+        captures: [
+          {
+            side: 0,
+            major: "16",
+            snapshot: "pg16-old",
+            captured_at: "2026-12-18T00:00:00Z",
+            finding: `Finding ${idx}`,
+            predicate: null,
+            verdict: "supported",
+            evidence: [
+              {
+                chunk_id: sampleHit16.chunk_id,
+                heading: sampleHit16.heading,
+                source_url: sampleHit16.url,
+                excerpt: sampleHit16.excerpt,
+                start_byte: sampleHit16.start_byte,
+                end_byte: sampleHit16.end_byte,
+                sha256: sampleHit16.chunk_sha256,
+              },
+            ],
+          },
+        ],
+        collection_ids: [],
+      });
+      await devStore.updateDecisionNote(`dec-ext-${idx}`, `PRIVATE_THREAD_NOTE_${idx}`, "2026-12-18T01:00:00Z");
+    }
+
+    await devStore.createRecallCard({
+      id: "card-ext-1",
+      decision_id: "dec-ext-1",
+      prompt: "Does PG 16 MERGE allow RETURNING?",
+      answer_summary: "No, MERGE RETURNING was added in PG 17.",
+      major: "16",
+      snapshot: "pg16-old",
+      source_url: sampleHit16.url,
+      due_at: null,
+      created_at: "2026-12-18T02:00:00Z",
+    });
+
+    const catV2 = validateCatalog({
+      ...catalogJson,
+      entries: [
+        {
+          ...catalogJson.entries[0]!,
+          scope: { product: "postgresql", major: "16", snapshot: "pg16-r2" },
+        },
+        catalogJson.entries[1]!,
+      ],
+    });
+
+    const searchSpy = vi.fn(async (query: Query): Promise<Results> => ({
+      ...validateResults(results16Json),
+      scope: query.scope,
+    }));
+
+    const extAdapter: SearchAdapter = {
+      isFixture: false,
+      async getCatalog() {
+        return catV2;
+      },
+      search: searchSpy,
+    };
+
+    const { unmount } = render(<App adapter={extAdapter} deviceStore={devStore} />);
+    await user.click(await screen.findByRole("tab", { name: /Library \(2\)/ }));
+
+    // AT-F36: Recall card answer hidden until reveal; reveal shows source + newer snapshot notice
+    await user.click(screen.getByRole("tab", { name: /Recall \(1\)/ }));
+    expect(screen.queryByText(/No, MERGE RETURNING/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+    expect(screen.getByText(/No, MERGE RETURNING/i)).toBeInTheDocument();
+    expect(screen.getByTestId("recall-older-badge-card-ext-1")).toHaveTextContent(
+      "Newer snapshot available (pg16-r2)"
+    );
+
+    // AT-F34: Create investigation, attach 2 decisions, reorder, verify persisted order + source links
+    await user.click(screen.getByRole("tab", { name: /Investigations \(0\)/ }));
+    await user.type(screen.getByLabelText("New investigation title"), "Incident 23505");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    await user.click(screen.getByRole("button", { name: "Attach" }));
+    await user.click(screen.getByRole("button", { name: "Attach" }));
+
+    const listItemsBefore = screen.getAllByTestId(/^investigation-item-/);
+    expect(listItemsBefore[0]).toHaveAttribute("data-testid", "investigation-item-dec-ext-2");
+    expect(listItemsBefore[1]).toHaveAttribute("data-testid", "investigation-item-dec-ext-1");
+
+    await user.click(screen.getByRole("button", { name: "Move Second finding down" }));
+    await waitFor(() => {
+      const itemsAfter = screen.getAllByTestId(/^investigation-item-/);
+      expect(itemsAfter[0]).toHaveAttribute("data-testid", "investigation-item-dec-ext-1");
+      expect(itemsAfter[1]).toHaveAttribute("data-testid", "investigation-item-dec-ext-2");
+    });
+
+    // Unmount and remount with same store -> reordered thread persists locally with source links intact
+    unmount();
+    resetStore();
+    render(<App adapter={extAdapter} deviceStore={devStore} />);
+    await user.click(await screen.findByRole("tab", { name: /Library \(2\)/ }));
+    await user.click(screen.getByRole("tab", { name: /Investigations \(1\)/ }));
+    const persisted = screen.getAllByTestId(/^investigation-item-/);
+    expect(persisted[0]).toHaveAttribute("data-testid", "investigation-item-dec-ext-1");
+    expect(persisted[0]).toHaveTextContent(sampleHit16.url);
+
+    // AT-F35: Draft follow-up preview -> only confirmed standalone question sent, no private note
+    await user.click(within(persisted[0]!).getByRole("button", { name: "Draft follow-up" }));
+    const qBox = screen.getByLabelText("Follow-up question text");
+    await user.clear(qBox);
+    await user.type(qBox, "Does MERGE acquire row locks in PG 16?");
+    await user.click(screen.getByRole("button", { name: /Confirm & search/ }));
+
+    await waitFor(() => {
+      expect(searchSpy).toHaveBeenCalledTimes(1);
+    });
+    const sentQuery = searchSpy.mock.calls[0]![0];
+    expect(sentQuery.text).toBe("Does MERGE acquire row locks in PG 16?");
+    expect(JSON.stringify(sentQuery)).not.toContain("PRIVATE_THREAD_NOTE");
+  });
+
+  it("AT-F37 & AT-F38: retains verified v1 chapter pack when v2 upgrade fails tamper check, and runs offline keyword search with zero provider calls", async () => {
+    resetStore();
+    const user = userEvent.setup();
+    const devStore = createMemoryDeviceStore();
+
+    const bodyV1 = "MERGE supports conditional inserts in PostgreSQL 16. Local pack v1.";
+    const shaV1 = await sha256Hex(bodyV1);
+    const validV1 = {
+      id: "pack-16-merge-v1",
+      product: "postgresql" as const,
+      major: "16" as const,
+      snapshot: "pg16-pack-01",
+      section_id: "sec-16-sql-merge",
+      title: "PostgreSQL 16 · MERGE",
+      source_url: "https://www.postgresql.org/docs/16/sql-merge.html",
+      captured_at: "2026-12-18T00:00:00Z",
+      size_bytes: bodyV1.length,
+      content_sha256: "a".repeat(64),
+      signature_hex: "b".repeat(128),
+      chunks: [
+        {
+          chunk_id: "c16-pack-001",
+          heading: "MERGE",
+          url: "https://www.postgresql.org/docs/16/sql-merge.html",
+          body: bodyV1,
+          sha256: shaV1,
+        },
+      ],
+    };
+    await devStore.installChapterPack(validV1, "2026-12-18T00:01:00Z");
+
+    const searchSpy = vi.fn(async (query: Query): Promise<Results> => ({
+      ...validateResults(results16Json),
+      scope: query.scope,
+    }));
+
+    // Replacement download returns tampered body vs sha256
+    const packAdapter: SearchAdapter = {
+      isFixture: false,
+      async getCatalog() {
+        return validateCatalog(catalogJson);
+      },
+      search: searchSpy,
+      async fetchChapterPacks() {
+        return [
+          {
+            id: "pack-16-merge-v2",
+            product: "postgresql",
+            major: "16",
+            snapshot: "pg16-pack-02",
+            section_id: "sec-16-sql-merge",
+            title: "PostgreSQL 16 · MERGE (v2)",
+            source_url: "https://www.postgresql.org/docs/16/sql-merge.html",
+            captured_at: "2026-12-19T00:00:00Z",
+            size_bytes: 120,
+            content_sha256: "c".repeat(64),
+          },
+        ];
+      },
+      async downloadChapterPack() {
+        return {
+          ...validV1,
+          id: "pack-16-merge-v2",
+          snapshot: "pg16-pack-02",
+          chunks: [
+            {
+              ...validV1.chunks[0]!,
+              body: "TAMPERED BODY CONTENT",
+              sha256: "d".repeat(64),
+            },
+          ],
+        };
+      },
+    };
+
+    render(<App adapter={packAdapter} deviceStore={devStore} />);
+    await user.click(await screen.findByRole("tab", { name: /Library/ }));
+    await user.click(screen.getByRole("tab", { name: /Offline Packs \(1\)/ }));
+
+    // Attempt tampered v2 replacement -> alert raised, v1 remains installed
+    await user.click(screen.getByRole("button", { name: "Install pack" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Tampered chapter chunk/i);
+    expect(screen.getByTestId("installed-pack-pack-16-merge-v1")).toBeInTheDocument();
+
+    // AT-F38: Offline local keyword search works with visible local scope and zero provider requests
+    expect(screen.getByTestId("local-keyword-scope-badge")).toHaveTextContent(
+      "Offline pack · Local keyword only"
+    );
+    await user.type(screen.getByLabelText("Local chapter pack keyword"), "Local pack v1");
+    await user.click(screen.getByRole("button", { name: "Search offline pack" }));
+    expect(await screen.findByTestId("local-pack-hit-c16-pack-001")).toHaveTextContent(
+      "pg16-pack-01"
+    );
+    expect(searchSpy).not.toHaveBeenCalled();
+  });
+});

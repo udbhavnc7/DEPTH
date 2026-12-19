@@ -4,7 +4,12 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 
+[features]
+default = []
+pack-signer = []
+
 [dependencies]
+ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
 thiserror = "2"
