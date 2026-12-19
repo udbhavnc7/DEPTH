@@ -629,7 +629,8 @@ pub fn execute_hybrid_search(
         .map(|c| c.chunk_id.as_str())
         .collect();
 
-    let (method, ordered_candidates): (RetrievalMethod, Vec<(String, Option<u32>, Option<u32>)>) =
+    type RankedCandidate = (String, Option<u32>, Option<u32>);
+    let (method, ordered_candidates): (RetrievalMethod, Vec<RankedCandidate>) =
         if dense_used {
             let fused = if let Some(lua) = lua_engine {
                 let res = lua

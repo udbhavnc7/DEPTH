@@ -132,6 +132,7 @@ impl LuaPolicyEngine {
     }
 
     /// Scores posting batches via `policies/lua/bm25.lua` and validates finite, non-negative, bounded results.
+    #[allow(clippy::too_many_arguments)]
     pub fn score_bm25_batch(
         &self,
         postings: &[PostingInput],

@@ -68,12 +68,13 @@ pub fn encode_hex(bytes: &[u8]) -> String {
 }
 
 pub fn decode_hex(hex: &str) -> Result<Vec<u8>, ProtocolError> {
-    if hex.len() % 2 != 0 {
+    if !hex.len().is_multiple_of(2) {
         return Err(ProtocolError::InvalidPack("odd hex signature length".to_string()));
     }
     let mut out = Vec::with_capacity(hex.len() / 2);
     let bytes = hex.as_bytes();
-    for pair in bytes.chunks_exact(2) {
+    let (pairs, _) = bytes.as_chunks::<2>();
+    for pair in pairs {
         let s = std::str::from_utf8(pair)
             .map_err(|_| ProtocolError::InvalidPack("non-utf8 signature hex".to_string()))?;
         let val = u8::from_str_radix(s, 16)
@@ -98,6 +99,7 @@ pub fn compute_pack_content_sha256(chunks: &[PackChunk]) -> String {
     encode_hex(&hasher.finalize())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn pack_signing_message(
     id: &str,
     product: Product,
@@ -232,6 +234,7 @@ impl SignedChapterPack {
 pub const DEV_PACK_SEED: &[u8; 32] = b"DEPTH-R2-PACK-DEV-SIGNING-KEY-01";
 
 #[cfg(any(test, feature = "pack-signer"))]
+#[allow(clippy::too_many_arguments)]
 pub fn build_signed_chapter_pack_with_seed(
     id: String,
     major: Major,

@@ -398,7 +398,7 @@ impl DeviceStore {
     pub fn open(path: &Path) -> Result<Self, DeviceStoreError> {
         let conn = Connection::open(path)?;
         let user_version: i64 = conn.query_row("PRAGMA user_version;", [], |r| r.get(0))?;
-        let backup_path = if matches!(user_version, 1 | 2 | 3) && path.exists() {
+        let backup_path = if matches!(user_version, 1..=3) && path.exists() {
             let bak = path.with_extension(format!("v{user_version}.bak"));
             let _ = std::fs::copy(path, &bak);
             Some(bak)

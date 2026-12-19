@@ -1,4 +1,4 @@
-use depth_api::{build_public_router, ApiConfig, AppState};
+use depth_api::{build_operator_router, build_public_router, build_team_router, ApiConfig, AppState, TeamState};
 use depth_index::{
     build_snapshot_index, load_dense_artifact, load_manifest_artifact, CatalogRegistry,
 };
@@ -107,10 +107,40 @@ async fn main() {
     let encoder = build_optional_encoder();
     let bind_addr = std::env::var("DEPTH_BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".to_string());
     let state = AppState::with_components(registry, &config, config.build_provider(), encoder);
-    let app = build_public_router(state);
+    let app = build_public_router(state.clone());
     let listener = tokio::net::TcpListener::bind(&bind_addr)
         .await
         .expect("failed to bind public API address");
     println!("DEPTH API listening on http://{bind_addr}");
+
+    if let Ok(op_addr) = std::env::var("DEPTH_OPERATOR_BIND_ADDR") {
+        let op_addr = op_addr.trim().to_string();
+        if !op_addr.is_empty() && config.operator_token.is_some() {
+            let op_app = build_operator_router(state);
+            let op_listener = tokio::net::TcpListener::bind(&op_addr)
+                .await
+                .expect("failed to bind private operator API address");
+            println!("DEPTH Operator API listening on http://{op_addr}");
+            tokio::spawn(async move {
+                let _ = axum::serve(op_listener, op_app).await;
+            });
+        }
+    }
+
+    if let Ok(team_addr) = std::env::var("DEPTH_TEAM_BIND_ADDR") {
+        let team_addr = team_addr.trim().to_string();
+        if !team_addr.is_empty() {
+            let team_state = TeamState::in_memory().expect("failed to initialize team store");
+            let team_app = build_team_router(team_state);
+            let team_listener = tokio::net::TcpListener::bind(&team_addr)
+                .await
+                .expect("failed to bind isolated team API address");
+            println!("DEPTH Team API listening on http://{team_addr}");
+            tokio::spawn(async move {
+                let _ = axum::serve(team_listener, team_app).await;
+            });
+        }
+    }
+
     axum::serve(listener, app).await.expect("server exited");
 }
