@@ -559,3 +559,219 @@ fn at_f37_f38_chapter_pack_tamper_interruption_and_local_keyword_search() {
     assert_eq!(hits_v2.len(), 1);
     assert_eq!(hits_v2[0].snapshot, "pg16-pack-02");
 }
+
+#[test]
+fn at_f39_f40_f41_f42_f43_r3_governance_team_revocation_editor_manifest_and_product_profiles() {
+    use depth_device_store::team::{CreateSpaceInput, PublishTeamFindingInput, TeamRole, TeamStore, TeamStoreError};
+    use depth_device_store::{
+        build_editor_companion_preview, default_catalog_gates, parse_manifest_hints,
+        select_catalog_gate,
+    };
+    use depth_protocol::{Major, SnapshotId};
+
+    // AT-F39: Unapproved external catalog remains blocked until all 3 independent gates pass
+    let gates = default_catalog_gates();
+    assert!(select_catalog_gate("postgresql-official", &gates).is_ok());
+    assert!(select_catalog_gate("sqlite-core-r3", &gates).is_ok());
+    assert!(select_catalog_gate("mysql-external-pending", &gates).is_err());
+
+    // AT-F41: Editor companion strips file path, surrounding code, and private notes
+    let preview = build_editor_companion_preview(
+        "  23505  ",
+        Major::V16,
+        SnapshotId::parse("pg16-20261218").unwrap(),
+        true,
+        true,
+        true,
+    )
+    .unwrap();
+    assert_eq!(preview.payload.text, "23505");
+    assert_eq!(preview.payload.mode, "sqlstate");
+    assert_eq!(preview.stripped_fields.len(), 3);
+    assert!(build_editor_companion_preview(
+        "SELECT 1;\nSELECT 2;",
+        Major::V16,
+        SnapshotId::parse("pg16-20261218").unwrap(),
+        false,
+        true,
+        false,
+    )
+    .is_err());
+
+    // AT-F42: Local manifest hints detect ambiguous range constraints and keep raw file content out
+    let manifest_hints = parse_manifest_hints(
+        "/tmp/private/docker-compose.yml",
+        "services:\n  db:\n    image: postgres >=16 || postgres:17\n    # SECRET_NOTE=do_not_leak",
+    );
+    assert_eq!(manifest_hints.filename, "docker-compose.yml");
+    assert!(manifest_hints.ambiguous);
+    assert!(manifest_hints.requires_confirmation);
+    assert_eq!(manifest_hints.suggestions.len(), 2);
+    let serialized = serde_json::to_string(&manifest_hints).unwrap();
+    assert!(!serialized.contains("SECRET_NOTE"));
+
+    // AT-F43: Multi-product profile restricts allowed versions per product inside one project
+    let mut store = DeviceStore::open_in_memory().unwrap();
+    store
+        .upsert_project(&ProjectRecord {
+            id: "proj-multi".to_string(),
+            name: "Edge API".to_string(),
+            major: "16".to_string(),
+            changed_at: "2026-12-19T00:00:00Z".to_string(),
+        })
+        .unwrap();
+    let sqlite_prof = store
+        .set_project_product_profile("proj-multi", "sqlite", "3.46", "2026-12-19T00:01:00Z")
+        .unwrap();
+    assert_eq!(sqlite_prof.allowed_versions, vec!["3.46", "3.47"]);
+    assert!(store
+        .set_project_product_profile("proj-multi", "sqlite", "16", "2026-12-19T00:02:00Z")
+        .is_err());
+    assert!(store
+        .set_project_product_profile("proj-multi", "mysql", "8.0", "2026-12-19T00:02:00Z")
+        .is_err());
+
+    // AT-F40: Isolated team store enforces consent, roles, tenant isolation, and immediate revocation
+    let mut team = TeamStore::open_in_memory().unwrap();
+    team.create_space(&CreateSpaceInput {
+        space_id: "space-alpha".to_string(),
+        tenant_id: "tenant-1".to_string(),
+        name: "Platform PG Upgrades".to_string(),
+        owner_member_id: "alice".to_string(),
+        retention_days: 90,
+        created_at: "2026-12-19T00:00:00Z".to_string(),
+    })
+    .unwrap();
+    team.add_member(
+        "tenant-1",
+        "alice",
+        "space-alpha",
+        "bob",
+        TeamRole::Viewer,
+        "2026-12-19T00:01:00Z",
+    )
+    .unwrap();
+    team.record_consent(
+        "tenant-1",
+        "space-alpha",
+        "alice",
+        "r3-public-v1",
+        "2026-12-19T00:01:30Z",
+    )
+    .unwrap();
+    team.publish_finding(
+        "tenant-1",
+        "alice",
+        &PublishTeamFindingInput {
+            record_id: "rec-merge-17".to_string(),
+            space_id: "space-alpha".to_string(),
+            title: "MERGE RETURNING in PG 17".to_string(),
+            major: "17".to_string(),
+            snapshot: "pg17-20261218".to_string(),
+            finding_label: "Supported".to_string(),
+            excerpt: "MERGE supports RETURNING".to_string(),
+            source_url: "https://www.postgresql.org/docs/17/sql-merge.html".to_string(),
+            captured_at: "2026-12-19T00:00:00Z".to_string(),
+            published_at: "2026-12-19T00:02:00Z".to_string(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        team.get_finding(
+            "tenant-1",
+            "bob",
+            "space-alpha",
+            "rec-merge-17",
+            "2026-12-19T00:03:00Z",
+        )
+        .unwrap()
+        .record_id,
+        "rec-merge-17"
+    );
+
+    // Revoke bob and retry with the SAME previously known record_id -> MUST fail
+    team.remove_member(
+        "tenant-1",
+        "alice",
+        "space-alpha",
+        "bob",
+        "2026-12-19T00:04:00Z",
+    )
+    .unwrap();
+    let revoked_res = team.get_finding(
+        "tenant-1",
+        "bob",
+        "space-alpha",
+        "rec-merge-17",
+        "2026-12-19T00:05:00Z",
+    );
+    assert!(matches!(revoked_res, Err(TeamStoreError::AccessDenied(_))));
+
+    // Cross-tenant attempt using space-alpha + known record_id MUST also fail
+    assert!(matches!(
+        team.get_finding(
+            "tenant-2",
+            "alice",
+            "space-alpha",
+            "rec-merge-17",
+            "2026-12-19T00:05:30Z",
+        ),
+        Err(TeamStoreError::AccessDenied(_))
+    ));
+}
+
+#[test]
+fn performance_budget_local_search_1000_decisions_p95_under_100ms() {
+    use std::time::Instant;
+
+    let mut store = DeviceStore::open_in_memory().unwrap();
+    for i in 0..1000 {
+        let major = if i % 2 == 0 { "16" } else { "17" };
+        let topic = if i % 25 == 0 { "max_connections pool" } else { "merge returning rows" };
+        store
+            .save_decision(&SaveDecisionInput {
+                id: format!("dec-perf-{i:04}"),
+                save_key: format!("key-perf-{i:04}"),
+                project_id: None,
+                prior_id: None,
+                title: format!("Decision {i} on {topic}"),
+                question: format!("How does {topic} behave in {major}?"),
+                mode: "text".to_string(),
+                saved_at: "2026-12-19T00:00:00Z".to_string(),
+                captures: vec![CaptureInput {
+                    side: 0,
+                    major: major.to_string(),
+                    snapshot: format!("pg{major}-perf"),
+                    captured_at: "2026-12-19T00:00:00Z".to_string(),
+                    finding: "Supported".to_string(),
+                    predicate: None,
+                    verdict: "supported".to_string(),
+                    evidence: vec![sample_evidence(
+                        major,
+                        &format!("c{major}-perf-{i:04}"),
+                        &format!("Excerpt {i}: {topic} details in PostgreSQL {major}"),
+                    )],
+                }],
+                collection_ids: vec![],
+            })
+            .unwrap();
+    }
+
+    let mut timings_ms = Vec::with_capacity(20);
+    for run in 0..20 {
+        let needle = if run % 2 == 0 { "max_connections" } else { "returning" };
+        let t0 = Instant::now();
+        let found = store
+            .search_decisions(Some(needle), Some("17"), None, None)
+            .unwrap();
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        assert!(!found.is_empty());
+        timings_ms.push(elapsed_ms);
+    }
+    timings_ms.sort_by(|a, b| a.total_cmp(b));
+    let p95_ms = timings_ms[(timings_ms.len() * 95) / 100];
+    assert!(
+        p95_ms < 100.0,
+        "Expected 1,000-decision local search p95 < 100ms, measured {p95_ms:.2}ms"
+    );
+}

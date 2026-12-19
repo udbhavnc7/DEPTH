@@ -276,6 +276,7 @@ pub fn score_bm25(
 
     for term in unique_terms {
         let Some(postings) = index.postings.get(&term) else {
+            total_idf += absent_term_idf(n);
             continue;
         };
         let df = postings.len() as f64;
@@ -345,6 +346,8 @@ pub fn score_bm25_lua(
             let idf = (1.0 + (n - df as f64 + 0.5) / (df as f64 + 0.5)).ln();
             total_idf += idf;
             owned_batches.push((inputs, df, idf));
+        } else {
+            total_idf += absent_term_idf(n);
         }
     }
 
@@ -377,6 +380,10 @@ pub fn score_bm25_lua(
     apply_idf_coverage(&mut scores, &matched_idf, total_idf);
 
     sort_ranked_scores(index, scores)
+}
+
+fn absent_term_idf(n: f64) -> f64 {
+    (1.0 + (n + 0.5) / 0.5).ln()
 }
 
 fn apply_idf_coverage(
@@ -580,6 +587,7 @@ pub fn execute_hybrid_search(
         None => score_bm25(&snapshot, &query.text, BM25_K1, BM25_B)?,
     };
     let lexical_ms = lex_start.elapsed().as_millis() as u64;
+    let lex_top = lex_ranked.first().map(|&(_, s)| s).unwrap_or(0.0);
     let lex_ids: Vec<String> = lex_ranked
         .iter()
         .take(CANDIDATE_DEPTH)
@@ -590,6 +598,7 @@ pub fn execute_hybrid_search(
     let mut dense_ms: Option<u64> = None;
     let mut dense_ids: Vec<String> = Vec::new();
     let mut dense_used = false;
+    let mut dense_top = 0.0_f64;
     if let (Some(enc), Some(ref mat)) = (encoder, &snapshot.dense) {
         if mat.model_revision == enc.model_revision()
             && mat.tokenizer_revision == enc.tokenizer_revision()
@@ -599,6 +608,7 @@ pub fn execute_hybrid_search(
             if let Ok(mut q_vec) = enc.encode_query(&query.text) {
                 if q_vec.len() == mat.dim && l2_normalize(&mut q_vec).is_ok() {
                     if let Ok(d_ranked) = score_dense_exact(&snapshot, &q_vec) {
+                        dense_top = d_ranked.first().map(|&(_, s)| s).unwrap_or(0.0);
                         dense_ids = d_ranked
                             .iter()
                             .take(CANDIDATE_DEPTH)
@@ -724,7 +734,7 @@ pub fn execute_hybrid_search(
     let wants_merge_returning =
         lower_q.contains("merge") && (lower_q.contains("returning") || lower_q.contains("return"));
 
-    let finding = if wants_merge_returning {
+    let mut finding = if wants_merge_returning {
         let mut matched_template = None;
         let mut evidence = Vec::new();
         let mut seen_evidence = HashSet::new();
@@ -752,9 +762,29 @@ pub fn execute_hybrid_search(
         None
     };
 
-    let outcome = if is_local_runtime_question(&query.text) {
+    let corpus_has_scale = snapshot.chunks.len() >= 10;
+    let lex_sufficient = if corpus_has_scale {
+        lex_top >= 1.0
+    } else {
+        lex_top > 0.0
+    };
+    let dense_sufficient = dense_used
+        && if corpus_has_scale {
+            dense_top >= 0.70
+        } else {
+            dense_top >= 0.50
+        };
+
+    let is_clarify = is_local_runtime_question(&query.text);
+    let has_relevant_evidence = !hits.is_empty() && (lex_sufficient || dense_sufficient || finding.is_some());
+    if !is_clarify && !has_relevant_evidence {
+        hits.clear();
+        finding = None;
+    }
+
+    let outcome = if is_clarify {
         ResultOutcome::Clarify
-    } else if hits.is_empty() {
+    } else if !has_relevant_evidence {
         ResultOutcome::Insufficient
     } else {
         ResultOutcome::Matches

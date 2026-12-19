@@ -137,3 +137,51 @@ fn bm25_matches_hand_checked_formula_and_tie_breaks() {
     let id1 = index.chunks[scores[1].0].chunk_id.as_str();
     assert!(id0 < id1);
 }
+
+#[test]
+fn out_of_domain_query_abstains_with_insufficient_evidence_on_fuller_corpus() {
+    let s17 = SnapshotId::parse("pg17-ood").unwrap();
+    let n17 = parse_legal_notice(Major::V17, "2026-12-18T00:00:00Z", LEGAL.as_bytes(), "ci").unwrap();
+    let mut body = String::from("<html><body><main><h1>MERGE</h1>");
+    for idx in 0..12 {
+        body.push_str(&format!(
+            "<h2 id=\"sec-{idx}\">MERGE Clause {idx}</h2><p>PostgreSQL command syntax details {idx} for database rows.</p>"
+        ));
+    }
+    body.push_str("</main></body></html>");
+    let page = ingest_html_page(
+        Major::V17,
+        &s17,
+        "https://www.postgresql.org/docs/17/sql-merge.html",
+        body.as_bytes(),
+        DEFAULT_MAX_PAGE_BYTES,
+    )
+    .unwrap();
+    let manifest = build_snapshot_manifest(
+        s17.clone(),
+        Major::V17,
+        "2026-12-18T00:00:00Z",
+        "ood",
+        vec![n17],
+        vec![page],
+    )
+    .unwrap();
+    let mut reg = CatalogRegistry::new();
+    reg.register(build_snapshot_index(&manifest, SnapshotState::Ready, None).unwrap())
+        .unwrap();
+
+    let ood = Query {
+        scope: Scope {
+            product: Product::Postgresql,
+            major: Major::V17,
+            snapshot: s17,
+        },
+        mode: QueryMode::Text,
+        text: "What command changes a Docker image tag?".to_string(),
+        limit: 5,
+        trace: false,
+    };
+    let res = execute_search(&reg, &ood, RequestId::parse("req-ood").unwrap()).unwrap();
+    assert_eq!(res.outcome, ResultOutcome::Insufficient);
+    assert!(res.hits.is_empty());
+}

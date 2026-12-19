@@ -1,5 +1,8 @@
 //! Public Axum HTTP router and private operator router for DEPTH.
 
+pub mod team;
+pub use team::{build_team_router, TeamState};
+
 use axum::{
     body::Bytes,
     extract::{Path as AxumPath, State},

@@ -940,6 +940,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "depth_answer",
+ "depth_device_store",
  "depth_index",
  "depth_ingest",
  "depth_lua_host",

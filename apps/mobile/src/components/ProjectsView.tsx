@@ -1,13 +1,22 @@
-import { Database, FolderPlus, HardDrive, Moon, Monitor, Shield, Sun, Trash2 } from "lucide-react";
+import { Database, FolderPlus, HardDrive, Layers, Moon, Monitor, Shield, Sun, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { DeviceStoreClient, ProjectRecord, StorageUsage } from "../lib/deviceStore";
 import type { Major } from "../lib/protocol";
+import {
+  defaultCatalogGates,
+  isCatalogGateApproved,
+  type CatalogApprovalGate,
+  type ProjectProductProfile,
+} from "../lib/r3Governance";
 import type { ThemeChoice } from "../state/useAppStore";
+import { ManifestHintsPanel } from "./ManifestHintsPanel";
 
 interface ProjectsViewProps {
   projects: ProjectRecord[];
   activeProjectId: string | null;
   activeMajor: Major | null;
+  productProfiles?: ProjectProductProfile[];
+  catalogGates?: CatalogApprovalGate[];
   historyEnabled: boolean;
   privateSession: boolean;
   theme: ThemeChoice;
@@ -24,6 +33,9 @@ interface ProjectsViewProps {
 export function ProjectsView({
   projects,
   activeProjectId,
+  activeMajor,
+  productProfiles = [],
+  catalogGates,
   historyEnabled,
   privateSession,
   theme,
@@ -39,6 +51,25 @@ export function ProjectsView({
   const [newName, setNewName] = useState("");
   const [newMajor, setNewMajor] = useState<Major>("16");
   const [confirmErase, setConfirmErase] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+
+  const gates = catalogGates ?? defaultCatalogGates();
+  const approvedGates = gates.filter((g) => isCatalogGateApproved(g));
+  const targetProject =
+    projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
+  const activeProductProfile = targetProject
+    ? productProfiles.find((p) => p.project_id === targetProject.id)
+    : undefined;
+  const selectedProduct = activeProductProfile?.product ?? "postgresql";
+  const selectedProductGate =
+    approvedGates.find((g) => g.product === selectedProduct) ?? approvedGates[0];
+  const allowedVersions = selectedProductGate?.allowed_versions ?? ["16", "17"];
+  const selectedVersion =
+    activeProductProfile && allowedVersions.includes(activeProductProfile.selected_version)
+      ? activeProductProfile.selected_version
+      : selectedProduct === "postgresql" && activeMajor && allowedVersions.includes(activeMajor)
+      ? activeMajor
+      : allowedVersions[0] ?? "16";
 
   const handleAddProject = async () => {
     const trimmed = newName.trim();
@@ -67,6 +98,39 @@ export function ProjectsView({
     await deviceStore.eraseLocalLibrary();
     setConfirmErase(false);
     await onRefresh();
+  };
+
+  const handleSwitchProduct = async (nextProduct: string) => {
+    if (!targetProject) return;
+    setProfileError(null);
+    const gate = gates.find((g) => g.product === nextProduct);
+    if (!gate || !isCatalogGateApproved(gate)) {
+      setProfileError(
+        `Catalog '${nextProduct}' is unapproved until license, parser, and benchmark gates pass.`
+      );
+      return;
+    }
+    const defaultVer = gate.allowed_versions[0] ?? "16";
+    const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+    await deviceStore.setProjectProductProfile(targetProject.id, nextProduct, defaultVer, now);
+    await onRefresh();
+  };
+
+  const handleSelectProductVersion = async (nextVersion: string) => {
+    if (!targetProject) return;
+    setProfileError(null);
+    const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+    try {
+      await deviceStore.setProjectProductProfile(
+        targetProject.id,
+        selectedProduct,
+        nextVersion,
+        now
+      );
+      await onRefresh();
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : "Could not update version profile.");
+    }
   };
 
   return (
@@ -144,7 +208,77 @@ export function ProjectsView({
             <span>Add profile</span>
           </button>
         </div>
+
+        {targetProject && (
+          <div className="space-y-2.5 border-t border-[var(--depth-line)] pt-3">
+            <div className="flex items-center gap-2">
+              <Layers className="h-4 w-4 text-[var(--depth-source)]" aria-hidden="true" />
+              <h3 className="text-sm font-semibold text-[var(--depth-ink)]">
+                Multi-product profile for {targetProject.name}
+              </h3>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <select
+                aria-label="Project product technology"
+                value={selectedProduct}
+                onChange={(e) => void handleSwitchProduct(e.target.value)}
+                className="min-h-12 flex-1 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-canvas)] px-3 text-sm text-[var(--depth-ink)]"
+              >
+                {gates.map((g) => (
+                  <option
+                    key={g.catalog_id}
+                    value={g.product}
+                    disabled={!isCatalogGateApproved(g)}
+                  >
+                    {g.display_name}
+                    {!isCatalogGateApproved(g) ? " (unapproved)" : ""}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Allowed versions for selected product"
+                value={selectedVersion}
+                onChange={(e) => void handleSelectProductVersion(e.target.value)}
+                className="min-h-12 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-canvas)] px-3 text-sm text-[var(--depth-ink)]"
+              >
+                {allowedVersions.map((ver) => (
+                  <option key={ver} value={ver}>
+                    {selectedProduct} {ver}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {profileError && (
+              <p role="alert" className="text-xs text-[var(--depth-review)]">
+                {profileError}
+              </p>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* Local Manifest Hints (F42) */}
+      <ManifestHintsPanel
+        onApplySuggestion={async (s) => {
+          if (!targetProject) return;
+          const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+          await deviceStore.setProjectProductProfile(
+            targetProject.id,
+            s.product,
+            s.version,
+            now
+          );
+          if (s.product === "postgresql" && (s.version === "16" || s.version === "17")) {
+            await deviceStore.upsertProject({
+              ...targetProject,
+              major: s.version,
+              changed_at: now,
+            });
+          }
+          await onRefresh();
+        }}
+      />
 
       {/* Privacy & History */}
       <div className="space-y-3 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] p-4">

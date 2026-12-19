@@ -1006,3 +1006,185 @@ describe("DEPTH R2 extensions acceptance scenarios (T20–T21: F34–F38)", () =
     expect(searchSpy).not.toHaveBeenCalled();
   });
 });
+
+describe("DEPTH R3 acceptance scenarios (T22: F39–F43)", () => {
+  const sampleHit17 = validateResults(results17Json).hits[0]!;
+
+  it("AT-F39 & AT-F41: blocks unapproved external catalogs and previews minimal editor companion lookup", async () => {
+    resetStore();
+    const user = userEvent.setup();
+    const devStore = createMemoryDeviceStore();
+    const sentQueries: Query[] = [];
+    const spyAdapter: SearchAdapter = {
+      isFixture: false,
+      async getCatalog() {
+        return validateCatalog(catalogJson);
+      },
+      async search(query) {
+        sentQueries.push(query);
+        return {
+          ...validateResults(results17Json),
+          scope: query.scope,
+        };
+      },
+    };
+
+    render(<App adapter={spyAdapter} deviceStore={devStore} />);
+
+    // AT-F39: Open Catalog sheet -> MySQL external catalog stays blocked until gates pass
+    await user.click(await screen.findByRole("button", { name: "Catalog" }));
+    const blockedGate = await screen.findByTestId("catalog-gate-mysql-external-pending");
+    expect(blockedGate).toHaveTextContent("Unavailable · Gates pending");
+    expect(blockedGate).toHaveTextContent("License review, Parser tests, Judged benchmark");
+    expect(
+      blockedGate.querySelector("button[disabled]")
+    ).toHaveAttribute("aria-disabled", "true");
+    await user.click(screen.getByRole("button", { name: "Close catalog" }));
+
+    // AT-F41: Editor companion sends ONLY selected token & explicit scope
+    await user.click(screen.getByRole("button", { name: "Editor lookup" }));
+    await user.type(screen.getByLabelText(/Selected editor token/), "  23505  ");
+    await user.selectOptions(screen.getByLabelText("Editor lookup release"), "17");
+    await user.click(screen.getByRole("button", { name: "Preview editor request" }));
+
+    const previewJson = await screen.findByTestId("editor-preview-json");
+    const previewedPayload = JSON.parse(previewJson.textContent ?? "{}") as Query;
+    expect(previewedPayload.text).toBe("23505");
+    expect(previewedPayload.mode).toBe("sqlstate");
+    expect(previewedPayload.trace).toBe(false);
+    expect(previewJson.textContent).not.toContain("queries.sql");
+    expect(previewJson.textContent).not.toContain("scratchpad");
+
+    await user.click(screen.getByRole("button", { name: "Confirm scoped lookup" }));
+    await waitFor(() => {
+      expect(sentQueries).toHaveLength(1);
+    });
+    expect(sentQueries[0]).toEqual(previewedPayload);
+  });
+
+  it("AT-F40: revoked team member fails retrieval even with a previously known record_id and excludes private notes", async () => {
+    resetStore();
+    const user = userEvent.setup();
+    const devStore = createMemoryDeviceStore();
+    const saved = await devStore.saveDecision({
+      id: "dec-team-1",
+      save_key: "key-team-1",
+      project_id: "proj-prod",
+      prior_id: null,
+      title: "MERGE RETURNING decision",
+      question: "Does MERGE support RETURNING?",
+      mode: "text",
+      saved_at: "2026-12-19T00:00:00Z",
+      collection_ids: [],
+      captures: [
+        {
+          side: 0,
+          major: "17",
+          snapshot: "pg17-20261218",
+          captured_at: "2026-12-19T00:00:00Z",
+          finding: "Supported",
+          predicate: "merge.returning",
+          verdict: "supported",
+          evidence: [
+            {
+              chunk_id: sampleHit17.chunk_id,
+              heading: sampleHit17.heading,
+              source_url: sampleHit17.url,
+              excerpt: sampleHit17.excerpt,
+              start_byte: sampleHit17.start_byte,
+              end_byte: sampleHit17.end_byte,
+              sha256: sampleHit17.chunk_sha256,
+            },
+          ],
+        },
+      ],
+    });
+    await devStore.updateDecisionNote(
+      saved.id,
+      "SECRET_NOTE_TEAM_DO_NOT_SHARE",
+      "2026-12-19T00:01:00Z"
+    );
+
+    const { createMemoryTeamSpaceClient } = await import("./lib/r3Governance");
+    const teamClient = createMemoryTeamSpaceClient();
+    render(<App deviceStore={devStore} teamClient={teamClient} />);
+
+    await user.click(await screen.findByRole("tab", { name: /Library \(1\)/ }));
+    await user.click(screen.getByRole("tab", { name: "Team" }));
+
+    await user.click(screen.getByRole("button", { name: "Publish finding to space" }));
+    const lookupInput = screen.getByLabelText("Team record ID lookup") as HTMLInputElement;
+    await waitFor(() => {
+      expect(lookupInput.value).toBe("rec-dec-team-1");
+    });
+
+    // Active viewer reads record by ID cleanly and private note is never present
+    await user.selectOptions(screen.getByLabelText("Acting team member"), "teammate-viewer");
+    await user.click(screen.getByRole("button", { name: "Retrieve record" }));
+    const recBox = await screen.findByTestId("team-fetched-record");
+    expect(recBox).toHaveTextContent("MERGE RETURNING decision");
+    expect(recBox).not.toHaveTextContent("SECRET_NOTE_TEAM_DO_NOT_SHARE");
+
+    // Owner revokes teammate-viewer
+    await user.selectOptions(screen.getByLabelText("Acting team member"), "lead-owner");
+    await user.click(screen.getByRole("button", { name: "Remove member teammate-viewer" }));
+
+    // Retry retrieval as revoked teammate-viewer with previously known record_id -> MUST fail (403)
+    await user.selectOptions(screen.getByLabelText("Acting team member"), "teammate-viewer");
+    await user.clear(lookupInput);
+    await user.type(lookupInput, "rec-dec-team-1");
+    await user.click(screen.getByRole("button", { name: "Retrieve record" }));
+    expect(await screen.findByTestId("team-error-banner")).toHaveTextContent(
+      /Access denied \(403\)/i
+    );
+    expect(screen.queryByTestId("team-fetched-record")).not.toBeInTheDocument();
+  });
+
+  it("AT-F42 & AT-F43: parses ambiguous manifest constraints locally with explicit confirmation, and filters allowed versions when switching products", async () => {
+    resetStore();
+    const user = userEvent.setup();
+    const devStore = createMemoryDeviceStore();
+    const searchSpy = vi.fn(async () => validateResults(results16Json));
+    const offlineCheckAdapter: SearchAdapter = {
+      isFixture: false,
+      async getCatalog() {
+        return validateCatalog(catalogJson);
+      },
+      search: searchSpy,
+    };
+
+    render(<App adapter={offlineCheckAdapter} deviceStore={devStore} />);
+    await user.click(await screen.findByRole("tab", { name: "Projects" }));
+
+    // AT-F42: Ambiguous local manifest requires confirmation and emits zero search network calls
+    const pasteBox = screen.getByLabelText("Manifest contents (stays on-device)");
+    await user.type(pasteBox, "image: postgres >=16 || postgres:17\n# SECRET_LOCAL_TOKEN=xyz");
+    await user.click(screen.getByRole("button", { name: "Scan manifest locally" }));
+
+    const hintsBox = await screen.findByTestId("manifest-hints-result");
+    expect(hintsBox).toHaveTextContent("Ambiguous constraints · Confirmation required");
+    expect(hintsBox).not.toHaveTextContent("SECRET_LOCAL_TOKEN");
+    expect(searchSpy).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Confirm postgresql 17" }));
+    expect(hintsBox).toHaveTextContent("Confirmed local profile version: postgresql 17");
+
+    // AT-F43: Switching product inside one project restricts allowed versions strictly to that product
+    const productSelect = screen.getByLabelText("Project product technology");
+    const versionSelect = screen.getByLabelText(
+      "Allowed versions for selected product"
+    ) as HTMLSelectElement;
+
+    expect(Array.from(versionSelect.options).map((o) => o.value)).toEqual(["16", "17"]);
+    await user.selectOptions(productSelect, "sqlite");
+
+    await waitFor(() => {
+      expect(Array.from(versionSelect.options).map((o) => o.value)).toEqual(["3.46", "3.47"]);
+    });
+
+    await user.selectOptions(productSelect, "postgresql");
+    await waitFor(() => {
+      expect(Array.from(versionSelect.options).map((o) => o.value)).toEqual(["16", "17"]);
+    });
+  });
+});

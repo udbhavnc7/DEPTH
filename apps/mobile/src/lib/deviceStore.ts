@@ -8,6 +8,11 @@ import {
   type Results,
   type SignedChapterPack,
 } from "./protocol";
+import {
+  defaultCatalogGates,
+  isCatalogGateApproved,
+  type ProjectProductProfile,
+} from "./r3Governance";
 
 export const MAX_ERROR_PASTE_BYTES = 8 * 1024;
 export const MAX_RECENT_ITEMS = 30;
@@ -474,6 +479,13 @@ export interface DeviceStoreClient {
     query: string,
     limit?: number
   ): Promise<LocalPackSearchHit[]>;
+  setProjectProductProfile(
+    projectId: string,
+    product: string,
+    selectedVersion: string,
+    updatedAt: string
+  ): Promise<ProjectProductProfile>;
+  listProjectProductProfiles(): Promise<ProjectProductProfile[]>;
 }
 
 async function sha256HexBrowser(input: Uint8Array): Promise<string | null> {
@@ -529,6 +541,7 @@ export function createMemoryDeviceStore(): DeviceStoreClient {
   let recallCards: RecallCardRecord[] = [];
   let installedPacks: Array<{ summary: InstalledChapterPackSummary; pack: SignedChapterPack }> = [];
   const stagedPacks = new Map<string, SignedChapterPack>();
+  let productProfiles: ProjectProductProfile[] = [];
 
   return {
     async listProjects() {
@@ -628,6 +641,7 @@ export function createMemoryDeviceStore(): DeviceStoreClient {
       recallCards = [];
       installedPacks = [];
       stagedPacks.clear();
+      productProfiles = [];
     },
     async inspectErrorPaste(rawPaste) {
       return extractSqlstateCandidatesLocal(rawPaste);
@@ -875,6 +889,38 @@ export function createMemoryDeviceStore(): DeviceStoreClient {
       );
       return scored.slice(0, limit).map((s) => s.hit);
     },
+    async setProjectProductProfile(projectId, product, selectedVersion, updatedAt) {
+      const gates = defaultCatalogGates();
+      const cleanProduct = product.trim().toLowerCase();
+      const gate = gates.find((g) => g.product.toLowerCase() === cleanProduct);
+      if (!gate) {
+        throw new Error(`Unknown product catalog: ${product}`);
+      }
+      if (!isCatalogGateApproved(gate)) {
+        throw new Error(`Catalog '${gate.display_name}' is unavailable until independent gates pass.`);
+      }
+      if (!gate.allowed_versions.includes(selectedVersion)) {
+        throw new Error(`Version '${selectedVersion}' is not allowed for product '${cleanProduct}'.`);
+      }
+      if (!projects.some((p) => p.id === projectId)) {
+        throw new Error("Project not found.");
+      }
+      const next: ProjectProductProfile = {
+        project_id: projectId,
+        product: cleanProduct,
+        allowed_versions: [...gate.allowed_versions],
+        selected_version: selectedVersion,
+        updated_at: updatedAt,
+      };
+      productProfiles = [
+        next,
+        ...productProfiles.filter((p) => p.project_id !== projectId),
+      ];
+      return structuredClone(next);
+    },
+    async listProjectProductProfiles() {
+      return structuredClone(productProfiles);
+    },
   };
 }
 
@@ -938,6 +984,14 @@ export function createTauriDeviceStore(): DeviceStoreClient {
     removeChapterPack: (packId) => invoke("remove_chapter_pack", { packId }),
     searchChapterPacksLocal: (majorFilter, query, limit = 10) =>
       invoke("search_chapter_packs_local", { majorFilter, query, limit }),
+    setProjectProductProfile: (projectId, product, selectedVersion, updatedAt) =>
+      invoke("set_project_product_profile", {
+        projectId,
+        product,
+        selectedVersion,
+        updatedAt,
+      }),
+    listProjectProductProfiles: () => invoke("list_project_product_profiles"),
   };
 }
 

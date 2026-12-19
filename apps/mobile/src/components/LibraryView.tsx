@@ -24,7 +24,9 @@ import { buildPublicHandoffMarkdownLocal } from "../lib/deviceStore";
 import { ChapterPacksView } from "./ChapterPacksView";
 import { InvestigationsView } from "./InvestigationsView";
 import { RecallView } from "./RecallView";
+import { TeamCollectionView } from "./TeamCollectionView";
 import { UpgradeWorkspace } from "./UpgradeWorkspace";
+import type { TeamSpaceClient } from "../lib/r3Governance";
 
 interface LibraryViewProps {
   decisions: SavedDecision[];
@@ -33,6 +35,7 @@ interface LibraryViewProps {
   investigations?: InvestigationRecord[];
   recallCards?: RecallCardRecord[];
   installedPacks?: InstalledChapterPackSummary[];
+  teamClient?: TeamSpaceClient;
   catalog: Catalog | null;
   adapter: SearchAdapter | null;
   deviceStore: DeviceStoreClient;
@@ -51,6 +54,7 @@ export function LibraryView({
   investigations = [],
   recallCards = [],
   installedPacks = [],
+  teamClient,
   catalog,
   adapter,
   deviceStore,
@@ -62,7 +66,7 @@ export function LibraryView({
   onConfirmFollowUp,
 }: LibraryViewProps) {
   const [subView, setSubView] = useState<
-    "decisions" | "review" | "inbox" | "investigations" | "recall" | "packs"
+    "decisions" | "review" | "inbox" | "investigations" | "recall" | "packs" | "team"
   >("decisions");
   const [filterText, setFilterText] = useState("");
   const [majorFilter, setMajorFilter] = useState<Major | "all">("all");
@@ -206,6 +210,21 @@ export function LibraryView({
         >
           Offline Packs ({installedPacks.length})
         </button>
+        {teamClient && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === "team"}
+            onClick={() => setSubView("team")}
+            className={`min-h-12 rounded-xl border px-3.5 text-sm font-semibold ${
+              subView === "team"
+                ? "border-[var(--depth-action-fill)] bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)]"
+                : "border-[var(--depth-line)] text-[var(--depth-ink)]"
+            }`}
+          >
+            Team
+          </button>
+        )}
       </div>
 
       {subView === "review" || subView === "inbox" ? (
@@ -247,6 +266,8 @@ export function LibraryView({
           deviceStore={deviceStore}
           onRefresh={onRefresh}
         />
+      ) : subView === "team" && teamClient ? (
+        <TeamCollectionView decisions={decisions} teamClient={teamClient} />
       ) : (
         <>
       <div className="rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] p-4 space-y-3">

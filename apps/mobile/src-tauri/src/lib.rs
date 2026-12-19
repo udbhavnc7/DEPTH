@@ -1,14 +1,17 @@
 use depth_device_store::{
-    build_public_handoff_markdown, build_public_upgrade_checklist_markdown,
-    extract_sqlstate_candidates, CollectionRecord, CreateRecallCardInput, CreateReviewRunInput,
-    DeviceStore, InstalledChapterPackSummary, InvestigationRecord, LocalPackSearchHit,
-    ProjectRecord, PublicHandoffInput, RecallCardRecord, RecentRecord, ReviewRowResultUpdate,
-    ReviewRunRecord, SaveDecisionInput, SavedDecision, SqlstateExtraction, StorageUsage,
+    build_editor_companion_preview, build_public_handoff_markdown,
+    build_public_upgrade_checklist_markdown, default_catalog_gates,
+    extract_sqlstate_candidates, parse_manifest_hints, select_catalog_gate,
+    CatalogApprovalGate, CollectionRecord, CreateRecallCardInput, CreateReviewRunInput,
+    DeviceStore, EditorCompanionPreview, InstalledChapterPackSummary, InvestigationRecord,
+    LocalPackSearchHit, ManifestHintResult, ProjectProductProfile, ProjectRecord,
+    PublicHandoffInput, RecallCardRecord, RecentRecord, ReviewRowResultUpdate, ReviewRunRecord,
+    SaveDecisionInput, SavedDecision, SqlstateExtraction, StorageUsage,
 };
 use depth_protocol::{
     is_valid_pg_doc_url,
     pack::{ChapterPackSummary, SignedChapterPack},
-    Answer, Catalog, ErrorResponse, Query, Results,
+    Answer, Catalog, ErrorResponse, Major, Query, Results, SnapshotId,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use std::path::PathBuf;
@@ -552,6 +555,67 @@ fn search_chapter_packs_local(
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn list_catalog_approval_gates() -> Vec<CatalogApprovalGate> {
+    default_catalog_gates()
+}
+
+#[tauri::command]
+fn select_external_catalog_gate(catalog_id: String) -> Result<CatalogApprovalGate, String> {
+    let gates = default_catalog_gates();
+    select_catalog_gate(&catalog_id, &gates)
+}
+
+#[tauri::command]
+fn set_project_product_profile(
+    state: tauri::State<'_, MobileState>,
+    project_id: String,
+    product: String,
+    selected_version: String,
+    updated_at: String,
+) -> Result<ProjectProductProfile, String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .set_project_product_profile(&project_id, &product, &selected_version, &updated_at)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_project_product_profiles(
+    state: tauri::State<'_, MobileState>,
+) -> Result<Vec<ProjectProductProfile>, String> {
+    let guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .list_project_product_profiles()
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn parse_manifest_hints_local(filename: String, raw_content: String) -> ManifestHintResult {
+    parse_manifest_hints(&filename, &raw_content)
+}
+
+#[tauri::command]
+fn preview_editor_companion(
+    selected_token: String,
+    major: String,
+    snapshot: String,
+    had_file_path: bool,
+    had_surrounding_code: bool,
+    had_private_notes: bool,
+) -> Result<EditorCompanionPreview, String> {
+    let maj = Major::parse(&major).ok_or_else(|| "Unsupported major release".to_string())?;
+    let snap = SnapshotId::parse(&snapshot).map_err(|e| e.to_string())?;
+    build_editor_companion_preview(
+        &selected_token,
+        maj,
+        snap,
+        had_file_path,
+        had_surrounding_code,
+        had_private_notes,
+    )
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -627,6 +691,12 @@ pub fn run() {
             list_installed_chapter_packs,
             remove_chapter_pack,
             search_chapter_packs_local,
+            list_catalog_approval_gates,
+            select_external_catalog_gate,
+            set_project_product_profile,
+            list_project_product_profiles,
+            parse_manifest_hints_local,
+            preview_editor_companion,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DEPTH application");

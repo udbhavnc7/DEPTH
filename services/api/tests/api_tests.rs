@@ -302,3 +302,215 @@ async fn corpora_search_and_error_contracts_hold() {
         .unwrap();
     assert_eq!(res_retired_pack.status(), StatusCode::GONE);
 }
+
+#[tokio::test]
+async fn r3_team_router_isolation_rbac_revocation_and_cross_tenant_denied() {
+    use depth_api::{build_team_router, TeamState};
+
+    let cfg = ApiConfig::default();
+    let state = AppState::new(sample_registry(false), &cfg);
+    let public_app = build_public_router(state);
+
+    // 1. Anonymous R1 API does NOT expose team routes (`10_TEAMS_PRD.md` gate)
+    let res_anon = public_app
+        .oneshot(
+            Request::get("/team/v1/spaces/space-1/findings/rec-1")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_anon.status(), StatusCode::NOT_FOUND);
+
+    // 2. Separate team service router
+    let team_state = TeamState::in_memory().unwrap();
+    let team_app = build_team_router(team_state);
+
+    let space_body = serde_json::json!({
+        "space_id": "space-r3",
+        "tenant_id": "tenant-a",
+        "name": "Postgres Migration Team",
+        "owner_member_id": "owner-1",
+        "retention_days": 30,
+        "created_at": "2026-12-19T00:00:00Z"
+    });
+    let res_space = team_app
+        .clone()
+        .oneshot(
+            Request::post("/team/v1/spaces")
+                .header("x-depth-tenant", "tenant-a")
+                .header("x-depth-member", "owner-1")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(space_body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_space.status(), StatusCode::CREATED);
+
+    // Add viewer-1 and record consent for owner-1
+    let add_viewer = serde_json::json!({
+        "member_id": "viewer-1",
+        "role": "viewer",
+        "added_at": "2026-12-19T00:01:00Z"
+    });
+    let res_add = team_app
+        .clone()
+        .oneshot(
+            Request::post("/team/v1/spaces/space-r3/members")
+                .header("x-depth-tenant", "tenant-a")
+                .header("x-depth-member", "owner-1")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(add_viewer.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_add.status(), StatusCode::CREATED);
+
+    // Viewer cannot add members or publish findings (403)
+    let viewer_publish = serde_json::json!({
+        "record_id": "rec-denied",
+        "space_id": "space-r3",
+        "title": "Blocked write",
+        "major": "16",
+        "snapshot": "pg16-api",
+        "finding_label": "Unsupported",
+        "excerpt": "No RETURNING",
+        "source_url": "https://www.postgresql.org/docs/16/sql-merge.html",
+        "captured_at": "2026-12-19T00:00:00Z",
+        "published_at": "2026-12-19T00:02:00Z"
+    });
+    let res_viewer_write = team_app
+        .clone()
+        .oneshot(
+            Request::post("/team/v1/spaces/space-r3/findings")
+                .header("x-depth-tenant", "tenant-a")
+                .header("x-depth-member", "viewer-1")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(viewer_publish.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_viewer_write.status(), StatusCode::FORBIDDEN);
+
+    // Owner cannot publish before explicit consent (403)
+    let owner_publish = serde_json::json!({
+        "record_id": "rec-public-1",
+        "space_id": "space-r3",
+        "title": "MERGE RETURNING support",
+        "major": "17",
+        "snapshot": "pg17-api",
+        "finding_label": "Supported",
+        "excerpt": "MERGE supports RETURNING",
+        "source_url": "https://www.postgresql.org/docs/17/sql-merge.html",
+        "captured_at": "2026-12-19T00:00:00Z",
+        "published_at": "2026-12-19T00:02:30Z"
+    });
+    let res_no_consent = team_app
+        .clone()
+        .oneshot(
+            Request::post("/team/v1/spaces/space-r3/findings")
+                .header("x-depth-tenant", "tenant-a")
+                .header("x-depth-member", "owner-1")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(owner_publish.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_no_consent.status(), StatusCode::FORBIDDEN);
+
+    // Record consent -> publish succeeds (201)
+    let res_consent = team_app
+        .clone()
+        .oneshot(
+            Request::post("/team/v1/spaces/space-r3/consent")
+                .header("x-depth-tenant", "tenant-a")
+                .header("x-depth-member", "owner-1")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "policy_version": "r3-public-v1",
+                        "consented_at": "2026-12-19T00:02:00Z"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_consent.status(), StatusCode::NO_CONTENT);
+
+    let res_pub = team_app
+        .clone()
+        .oneshot(
+            Request::post("/team/v1/spaces/space-r3/findings")
+                .header("x-depth-tenant", "tenant-a")
+                .header("x-depth-member", "owner-1")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(owner_publish.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_pub.status(), StatusCode::CREATED);
+
+    // Viewer can read rec-public-1 before revocation (200)
+    let res_read_ok = team_app
+        .clone()
+        .oneshot(
+            Request::get("/team/v1/spaces/space-r3/findings/rec-public-1")
+                .header("x-depth-tenant", "tenant-a")
+                .header("x-depth-member", "viewer-1")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_read_ok.status(), StatusCode::OK);
+
+    // AT-F40: Revoke viewer-1 -> retrying with the SAME known record_id fails (403)
+    let res_revoke = team_app
+        .clone()
+        .oneshot(
+            Request::delete("/team/v1/spaces/space-r3/members/viewer-1")
+                .header("x-depth-tenant", "tenant-a")
+                .header("x-depth-member", "owner-1")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "revoked_at": "2026-12-19T00:03:00Z" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_revoke.status(), StatusCode::NO_CONTENT);
+
+    let res_read_revoked = team_app
+        .clone()
+        .oneshot(
+            Request::get("/team/v1/spaces/space-r3/findings/rec-public-1")
+                .header("x-depth-tenant", "tenant-a")
+                .header("x-depth-member", "viewer-1")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_read_revoked.status(), StatusCode::FORBIDDEN);
+
+    // Cross-tenant attempt using owner-1 + known record_id also fails (403)
+    let res_cross = team_app
+        .oneshot(
+            Request::get("/team/v1/spaces/space-r3/findings/rec-public-1")
+                .header("x-depth-tenant", "tenant-b")
+                .header("x-depth-member", "owner-1")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_cross.status(), StatusCode::FORBIDDEN);
+}

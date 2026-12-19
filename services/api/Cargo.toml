@@ -12,6 +12,7 @@ fastembed-onnx-dynamic = ["depth_retrieval/fastembed-onnx-dynamic"]
 [dependencies]
 axum = "0.8"
 depth_answer = { path = "../../crates/answer" }
+depth_device_store = { path = "../../crates/device-store" }
 depth_index = { path = "../../crates/index" }
 depth_ingest = { path = "../../crates/ingest" }
 depth_lua_host = { path = "../../crates/lua-host" }

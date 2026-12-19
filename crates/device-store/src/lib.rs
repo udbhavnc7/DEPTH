@@ -4,6 +4,15 @@ use depth_protocol::{
     is_valid_identifier, is_valid_pg_doc_url, is_valid_sha256_hex, is_valid_sqlstate,
     is_valid_utc_rfc3339, pack::SignedChapterPack, Major,
 };
+
+pub mod r3;
+pub mod team;
+
+pub use r3::{
+    allowed_versions_for_product, build_editor_companion_preview, default_catalog_gates,
+    parse_manifest_hints, select_catalog_gate, CatalogApprovalGate, EditorCompanionPayload,
+    EditorCompanionPreview, ManifestHintResult, ManifestSuggestion, ProjectProductProfile,
+};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -103,6 +112,18 @@ CREATE TABLE IF NOT EXISTS chapter_pack_stage(
  staged_at TEXT NOT NULL
 );
 PRAGMA user_version = 3;
+COMMIT;
+";
+pub const DEVICE_MIGRATION_V4_SQL: &str = "
+BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS project_product_profile(
+ project_id TEXT PRIMARY KEY NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+ product TEXT NOT NULL,
+ allowed_versions_json TEXT NOT NULL,
+ selected_version TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+PRAGMA user_version = 4;
 COMMIT;
 ";
 pub const MAX_LIBRARY_BYTES: u64 = 50 * 1024 * 1024;
@@ -377,7 +398,7 @@ impl DeviceStore {
     pub fn open(path: &Path) -> Result<Self, DeviceStoreError> {
         let conn = Connection::open(path)?;
         let user_version: i64 = conn.query_row("PRAGMA user_version;", [], |r| r.get(0))?;
-        let backup_path = if matches!(user_version, 1 | 2) && path.exists() {
+        let backup_path = if matches!(user_version, 1 | 2 | 3) && path.exists() {
             let bak = path.with_extension(format!("v{user_version}.bak"));
             let _ = std::fs::copy(path, &bak);
             Some(bak)
@@ -409,6 +430,10 @@ impl DeviceStore {
         }
         if user_version < 3 {
             conn.execute_batch(DEVICE_MIGRATION_V3_SQL)?;
+            user_version = 3;
+        }
+        if user_version < 4 {
+            conn.execute_batch(DEVICE_MIGRATION_V4_SQL)?;
         }
         // Never resume background upload runs automatically after client restart (AT-F31)
         conn.execute(
@@ -1711,6 +1736,87 @@ impl DeviceStore {
                 .then_with(|| a.1.chunk_id.cmp(&b.1.chunk_id))
         });
         Ok(scored.into_iter().take(limit).map(|(_, h)| h).collect())
+    }
+
+    pub fn set_project_product_profile(
+        &mut self,
+        project_id: &str,
+        product: &str,
+        selected_version: &str,
+        updated_at: &str,
+    ) -> Result<ProjectProductProfile, DeviceStoreError> {
+        let gates = default_catalog_gates();
+        let allowed = allowed_versions_for_product(product, &gates)
+            .map_err(DeviceStoreError::Validation)?;
+        if !allowed.iter().any(|v| v == selected_version) {
+            return Err(DeviceStoreError::Validation(format!(
+                "version '{selected_version}' is not allowed for product '{product}'"
+            )));
+        }
+        if !is_valid_utc_rfc3339(updated_at) {
+            return Err(DeviceStoreError::Validation("invalid timestamp".to_string()));
+        }
+        let allowed_json = serde_json::to_string(&allowed)
+            .map_err(|e| DeviceStoreError::Validation(e.to_string()))?;
+        let canonical_product = product.trim().to_ascii_lowercase();
+        let exists: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT id FROM project WHERE id = ?1",
+                params![project_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if exists.is_none() {
+            return Err(DeviceStoreError::NotFound);
+        }
+        self.conn.execute(
+            "INSERT INTO project_product_profile
+             (project_id, product, allowed_versions_json, selected_version, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(project_id) DO UPDATE SET
+               product = excluded.product,
+               allowed_versions_json = excluded.allowed_versions_json,
+               selected_version = excluded.selected_version,
+               updated_at = excluded.updated_at",
+            params![
+                project_id,
+                canonical_product,
+                allowed_json,
+                selected_version,
+                updated_at
+            ],
+        )?;
+        Ok(ProjectProductProfile {
+            project_id: project_id.to_string(),
+            product: canonical_product,
+            allowed_versions: allowed,
+            selected_version: selected_version.to_string(),
+            updated_at: updated_at.to_string(),
+        })
+    }
+
+    pub fn list_project_product_profiles(
+        &self,
+    ) -> Result<Vec<ProjectProductProfile>, DeviceStoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT project_id, product, allowed_versions_json, selected_version, updated_at
+             FROM project_product_profile ORDER BY updated_at DESC",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                let raw_allowed: String = r.get(2)?;
+                let allowed: Vec<String> = serde_json::from_str(&raw_allowed).unwrap_or_default();
+                Ok(ProjectProductProfile {
+                    project_id: r.get(0)?,
+                    product: r.get(1)?,
+                    allowed_versions: allowed,
+                    selected_version: r.get(3)?,
+                    updated_at: r.get(4)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
     }
 }
 

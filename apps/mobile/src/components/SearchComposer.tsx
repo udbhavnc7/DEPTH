@@ -76,6 +76,10 @@ export function SearchComposer({
         </div>
       </div>
 
+      <p className="text-[0.75rem] leading-[1.125rem] text-[var(--depth-secondary)]">
+        Search sends your question and selected manual release. Never paste secrets or raw logs here — use Inspect error so only the selected error code leaves this device.
+      </p>
+
       <div className="flex flex-wrap gap-2" aria-label="Example questions">
         {EXAMPLE_QUESTIONS.map((sample) => (
           <button

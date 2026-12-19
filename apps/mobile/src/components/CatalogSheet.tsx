@@ -1,15 +1,30 @@
-import { AlertTriangle, CheckCircle2, Database, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Database, Lock, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { Catalog, Scope } from "../lib/protocol";
+import {
+  defaultCatalogGates,
+  isCatalogGateApproved,
+  missingCatalogGates,
+  type CatalogApprovalGate,
+} from "../lib/r3Governance";
 
 interface CatalogSheetProps {
   catalog: Catalog | null;
+  catalogGates?: CatalogApprovalGate[];
   onSelectSnapshot?: (scope: Scope) => void;
+  onSelectApprovedProduct?: (product: string) => void;
   onClose: () => void;
 }
 
-export function CatalogSheet({ catalog, onSelectSnapshot, onClose }: CatalogSheetProps) {
+export function CatalogSheet({
+  catalog,
+  catalogGates,
+  onSelectSnapshot,
+  onSelectApprovedProduct,
+  onClose,
+}: CatalogSheetProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const gates = catalogGates ?? defaultCatalogGates();
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -120,6 +135,77 @@ export function CatalogSheet({ catalog, onSelectSnapshot, onClose }: CatalogShee
             })}
           </ul>
         )}
+
+        {/* Catalog expansion approval gates (F39) */}
+        <div className="space-y-2.5 border-t border-[var(--depth-line)] pt-3">
+          <h3 className="text-sm font-semibold text-[var(--depth-ink)]">
+            Catalog governance &amp; expansion gates
+          </h3>
+          <p className="text-xs text-[var(--depth-secondary)]">
+            Additional technology catalogs stay unavailable until license review, parser tests, and an independent judged benchmark all pass.
+          </p>
+          <ul className="space-y-2">
+            {gates.map((gate) => {
+              const approved = isCatalogGateApproved(gate);
+              const missing = missingCatalogGates(gate);
+              return (
+                <li
+                  key={gate.catalog_id}
+                  data-testid={`catalog-gate-${gate.catalog_id}`}
+                  className="rounded-xl border border-[var(--depth-line)] bg-[var(--depth-canvas)] p-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-[var(--depth-ink)]">
+                      {gate.display_name}
+                    </span>
+                    {approved ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--depth-supported)]">
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Approved</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--depth-review)]">
+                        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Unavailable · Gates pending</span>
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--depth-secondary)]">
+                    License: {gate.license_name} · Versions: {gate.allowed_versions.join(", ")}
+                  </p>
+                  {!approved ? (
+                    <p className="mt-1 text-xs text-[var(--depth-review)]">
+                      Blocked until independent gates pass: {missing.join(", ")}
+                    </p>
+                  ) : (
+                    onSelectApprovedProduct && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectApprovedProduct(gate.product);
+                          onClose();
+                        }}
+                        className="mt-2 min-h-10 rounded-lg border border-[var(--depth-line)] px-3 text-xs font-semibold text-[var(--depth-action)]"
+                      >
+                        Activate {gate.product} profile
+                      </button>
+                    )
+                  )}
+                  {!approved && (
+                    <button
+                      type="button"
+                      disabled
+                      aria-disabled="true"
+                      className="mt-2 min-h-10 cursor-not-allowed rounded-lg border border-[var(--depth-line)] px-3 text-xs font-medium text-[var(--depth-secondary)] opacity-60"
+                    >
+                      Unavailable until approved
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       </div>
     </div>
   );

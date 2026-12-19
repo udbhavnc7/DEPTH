@@ -2,6 +2,7 @@ import {
   AlertCircle,
   Bookmark,
   BookmarkPlus,
+  Code2,
   Database,
   EyeOff,
   FileWarning,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CatalogSheet } from "./components/CatalogSheet";
+import { EditorCompanionModal } from "./components/EditorCompanionModal";
 import { ErrorInspector } from "./components/ErrorInspector";
 import { ExplanationPanel } from "./components/ExplanationPanel";
 import { HandoffPreview } from "./components/HandoffPreview";
@@ -53,12 +55,19 @@ import {
   defaultScopeForMajor,
   type SearchAdapter,
 } from "./lib/fixtureAdapter";
-import type { Answer, Catalog, Hit, Major, Query, Results, Scope } from "./lib/protocol";
+import type { Answer, Catalog, Hit, Major, Query, QueryMode, Results, Scope } from "./lib/protocol";
 import {
   detectScopeConflict,
   makeQuestionFingerprint,
   type ConflictCheck,
 } from "./lib/scopeConflict";
+import {
+  createMemoryTeamSpaceClient,
+  listCatalogApprovalGates,
+  type CatalogApprovalGate,
+  type ProjectProductProfile,
+  type TeamSpaceClient,
+} from "./lib/r3Governance";
 import { useAppStore } from "./state/useAppStore";
 
 type SearchViewState =
@@ -105,9 +114,10 @@ interface SaveDraft {
 interface AppProps {
   adapter?: SearchAdapter;
   deviceStore?: DeviceStoreClient;
+  teamClient?: TeamSpaceClient;
 }
 
-export function App({ adapter, deviceStore: injectedStore }: AppProps) {
+export function App({ adapter, deviceStore: injectedStore, teamClient: injectedTeamClient }: AppProps) {
   const [tauriAdapter, setTauriAdapter] = useState<SearchAdapter | null>(null);
 
   const syncAdapter = useMemo<SearchAdapter | null>(() => {
@@ -144,6 +154,10 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
     () => injectedStore ?? createDefaultDeviceStore(),
     [injectedStore]
   );
+  const teamClient = useMemo(
+    () => injectedTeamClient ?? createMemoryTeamSpaceClient(),
+    [injectedTeamClient]
+  );
 
   const theme = useAppStore((s) => s.theme);
   const activeTab = useAppStore((s) => s.activeTab);
@@ -172,6 +186,7 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
   const [scopeSheetOpen, setScopeSheetOpen] = useState(false);
   const [catalogSheetOpen, setCatalogSheetOpen] = useState(false);
   const [errorInspectorOpen, setErrorInspectorOpen] = useState(false);
+  const [editorCompanionOpen, setEditorCompanionOpen] = useState(false);
   const [pendingConflict, setPendingConflict] = useState<Exclude<
     ConflictCheck,
     { kind: "none" }
@@ -186,6 +201,8 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
   const [saveBanner, setSaveBanner] = useState<string | null>(null);
 
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
+  const [productProfiles, setProductProfiles] = useState<ProjectProductProfile[]>([]);
+  const [catalogGates, setCatalogGates] = useState<CatalogApprovalGate[]>([]);
   const [decisions, setDecisions] = useState<SavedDecision[]>([]);
   const [collections, setCollections] = useState<CollectionRecord[]>([]);
   const [reviewRuns, setReviewRuns] = useState<ReviewRunRecord[]>([]);
@@ -202,19 +219,34 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
   const compareGenRef = useRef<number>(0);
 
   const refreshLocalData = useCallback(async () => {
-    const [projList, decList, colList, recList, runList, invList, cardList, packList, usage] =
-      await Promise.all([
-        storeClient.listProjects(),
-        storeClient.searchSavedDecisions({}),
-        storeClient.listCollections(),
-        storeClient.listRecentSearches(),
-        storeClient.listReviewRuns(),
-        storeClient.listInvestigations(),
-        storeClient.listRecallCards(),
-        storeClient.listInstalledChapterPacks(),
-        storeClient.storageUsage(),
-      ]);
+    const [
+      projList,
+      profList,
+      gatesList,
+      decList,
+      colList,
+      recList,
+      runList,
+      invList,
+      cardList,
+      packList,
+      usage,
+    ] = await Promise.all([
+      storeClient.listProjects(),
+      storeClient.listProjectProductProfiles(),
+      listCatalogApprovalGates(),
+      storeClient.searchSavedDecisions({}),
+      storeClient.listCollections(),
+      storeClient.listRecentSearches(),
+      storeClient.listReviewRuns(),
+      storeClient.listInvestigations(),
+      storeClient.listRecallCards(),
+      storeClient.listInstalledChapterPacks(),
+      storeClient.storageUsage(),
+    ]);
     setProjects(projList);
+    setProductProfiles(profList);
+    setCatalogGates(gatesList);
     setDecisions(decList);
     setCollections(colList);
     setRecents(recList);
@@ -319,7 +351,12 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
   );
 
   const executeSearch = useCallback(
-    async (targetMajor: Major, overrideMajor: Major | null, trimmedText: string) => {
+    async (
+      targetMajor: Major,
+      overrideMajor: Major | null,
+      trimmedText: string,
+      options?: { mode?: QueryMode; trace?: boolean; scope?: Scope }
+    ) => {
       if (!activeAdapter) {
         setViewState({
           status: "unavailable",
@@ -336,15 +373,15 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
 
       const storeState = useAppStore.getState();
       const requestGeneration = storeState.scopeGeneration;
-      const scope = scopeForMajor(targetMajor);
+      const scope = options?.scope ?? scopeForMajor(targetMajor);
       const fingerprint = makeQuestionFingerprint(trimmedText);
 
       const queryPayload: Query = {
         scope,
-        mode: "text",
+        mode: options?.mode ?? "text",
         text: trimmedText,
         limit: 5,
-        trace: true,
+        trace: options?.trace ?? true,
       };
 
       setCompareSession(null);
@@ -737,6 +774,14 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setEditorCompanionOpen(true)}
+                  className="inline-flex min-h-12 items-center gap-1.5 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] px-3.5 text-sm font-semibold text-[var(--depth-ink)]"
+                >
+                  <Code2 className="h-4 w-4 text-[var(--depth-source)]" aria-hidden="true" />
+                  <span>Editor lookup</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setCatalogSheetOpen(true)}
                   className="inline-flex min-h-12 items-center gap-1.5 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] px-3.5 text-sm font-medium text-[var(--depth-secondary)]"
                 >
@@ -1013,6 +1058,7 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
               investigations={investigations}
               recallCards={recallCards}
               installedPacks={installedPacks}
+              teamClient={teamClient}
               catalog={catalog}
               adapter={activeAdapter}
               deviceStore={storeClient}
@@ -1041,6 +1087,8 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
               projects={projects}
               activeProjectId={activeProjectId}
               activeMajor={activeMajor}
+              productProfiles={productProfiles}
+              catalogGates={catalogGates}
               historyEnabled={historyEnabled}
               privateSession={privateSession}
               theme={theme}
@@ -1112,11 +1160,41 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
       {catalogSheetOpen && (
         <CatalogSheet
           catalog={catalog}
+          catalogGates={catalogGates}
           onSelectSnapshot={(scope) => {
             cancelAllInflight();
             setActiveScope(scope.major);
           }}
+          onSelectApprovedProduct={(product) => {
+            const targetId = activeProjectId ?? projects[0]?.id;
+            const gate = catalogGates.find((g) => g.product === product);
+            const defaultVer = gate?.allowed_versions[0];
+            if (targetId && defaultVer) {
+              const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+              void storeClient
+                .setProjectProductProfile(targetId, product, defaultVer, now)
+                .then(() => refreshLocalData());
+            }
+          }}
           onClose={() => setCatalogSheetOpen(false)}
+        />
+      )}
+
+      {editorCompanionOpen && (
+        <EditorCompanionModal
+          activeMajor={effectiveMajor}
+          scopeForMajor={scopeForMajor}
+          onConfirmLookup={(confirmedQuery) => {
+            cancelAllInflight();
+            setActiveScope(confirmedQuery.scope.major, profileName, activeProjectId);
+            setQuestion(confirmedQuery.text);
+            void executeSearch(confirmedQuery.scope.major, null, confirmedQuery.text, {
+              mode: confirmedQuery.mode,
+              trace: confirmedQuery.trace,
+              scope: confirmedQuery.scope,
+            });
+          }}
+          onClose={() => setEditorCompanionOpen(false)}
         />
       )}
 

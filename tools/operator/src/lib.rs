@@ -8,17 +8,17 @@ use depth_ingest::{
     build_snapshot_manifest, ingest_html_page, parse_legal_notice, verify_manifest_invariants,
     DEFAULT_MAX_PAGE_BYTES,
 };
-use depth_lua_host::bundled_policy_digest;
+use depth_lua_host::{bundled_policy_digest, LuaPolicyEngine};
 use depth_protocol::{
     is_valid_pg_doc_url, Major, Product, Query, QueryMode, RequestId, Scope, SnapshotId,
     SnapshotState,
 };
-use depth_retrieval::execute_search;
+use depth_retrieval::{execute_hybrid_search, score_bm25, score_dense_exact, DenseEncoder, BM25_B, BM25_K1};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Deserialize)]
 struct QuestionRow {
@@ -36,6 +36,7 @@ struct QuestionRow {
 #[derive(Debug, Serialize, PartialEq)]
 pub struct EvalReport {
     pub policy_digest: String,
+    pub retrieval_mode: String,
     pub total_queries: usize,
     pub scored_queries: usize,
     pub wrong_release_hits: usize,
@@ -44,6 +45,7 @@ pub struct EvalReport {
     pub mrr: f64,
     pub ndcg_at_10: f64,
     pub by_family: BTreeMap<String, usize>,
+    pub per_query_outcomes: BTreeMap<String, String>,
     pub per_query_ranks: BTreeMap<String, Vec<String>>,
 }
 
@@ -72,8 +74,31 @@ pub fn run_offline_eval(
     qrels_path: &Path,
     split_filter: Option<&str>,
 ) -> Result<EvalReport, String> {
+    run_offline_eval_with_encoder(registry, questions_path, qrels_path, split_filter, None)
+}
+
+pub fn run_offline_eval_with_encoder(
+    registry: &CatalogRegistry,
+    questions_path: &Path,
+    qrels_path: &Path,
+    split_filter: Option<&str>,
+    encoder: Option<&dyn DenseEncoder>,
+) -> Result<EvalReport, String> {
+    let (report, _) =
+        run_offline_eval_measured(registry, questions_path, qrels_path, split_filter, encoder)?;
+    Ok(report)
+}
+
+pub fn run_offline_eval_measured(
+    registry: &CatalogRegistry,
+    questions_path: &Path,
+    qrels_path: &Path,
+    split_filter: Option<&str>,
+    encoder: Option<&dyn DenseEncoder>,
+) -> Result<(EvalReport, Vec<u64>), String> {
     let q_text = std::fs::read_to_string(questions_path).map_err(|e| e.to_string())?;
     let qrels = load_qrels(qrels_path)?;
+    let lua_engine = LuaPolicyEngine::new(None).map_err(|e| e.to_string())?;
 
     let mut total_queries = 0usize;
     let mut scored_queries = 0usize;
@@ -83,7 +108,9 @@ pub fn run_offline_eval(
     let mut sum_mrr = 0.0;
     let mut sum_ndcg = 0.0;
     let mut by_family: BTreeMap<String, usize> = BTreeMap::new();
+    let mut per_query_outcomes: BTreeMap<String, String> = BTreeMap::new();
     let mut per_query_ranks: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut latencies_ms: Vec<u64> = Vec::new();
 
     for line in q_text.lines().filter(|l| !l.trim().is_empty()) {
         let row: QuestionRow = serde_json::from_str(line).map_err(|e| e.to_string())?;
@@ -124,10 +151,29 @@ pub fn run_offline_eval(
         };
 
         let req_id = RequestId::parse(format!("eval-{}", row.id)).map_err(|e| e.to_string())?;
-        let Ok(res) = execute_search(registry, &query, req_id) else {
-            per_query_ranks.insert(row.id.clone(), Vec::new());
-            continue;
+        let t0 = Instant::now();
+        let search_res = execute_hybrid_search(registry, &query, req_id, Some(&lua_engine), encoder);
+        let elapsed_ms = t0.elapsed().as_millis() as u64;
+        latencies_ms.push(elapsed_ms);
+
+        let res = match search_res {
+            Ok(res) => res,
+            Err(err) => {
+                per_query_outcomes.insert(row.id.clone(), format!("error:{:?}", err.code()));
+                per_query_ranks.insert(row.id.clone(), Vec::new());
+                continue;
+            }
         };
+
+        let outcome_label = format!(
+            "{:?}{}",
+            res.outcome,
+            res.finding
+                .as_ref()
+                .map(|f| format!(":{:?}", f.value))
+                .unwrap_or_default()
+        );
+        per_query_outcomes.insert(row.id.clone(), outcome_label);
 
         for hit in &res.hits {
             if !hit.url.contains(&format!("/docs/{}/", major.as_str())) {
@@ -200,8 +246,13 @@ pub fn run_offline_eval(
         1.0
     };
 
-    Ok(EvalReport {
+    let report = EvalReport {
         policy_digest: bundled_policy_digest(),
+        retrieval_mode: if encoder.is_some() {
+            "hybrid_rrf".to_string()
+        } else {
+            "lexical_bm25".to_string()
+        },
         total_queries,
         scored_queries,
         wrong_release_hits,
@@ -210,8 +261,10 @@ pub fn run_offline_eval(
         mrr: if scored_queries > 0 { sum_mrr / denom } else { 0.0 },
         ndcg_at_10: if scored_queries > 0 { sum_ndcg / denom } else { 0.0 },
         by_family,
+        per_query_outcomes,
         per_query_ranks,
-    })
+    };
+    Ok((report, latencies_ms))
 }
 
 pub fn cmd_ingest(args: &[String]) -> Result<(), String> {
@@ -326,6 +379,8 @@ pub fn cmd_eval(args: &[String]) -> Result<(), String> {
     let mut questions = None;
     let mut qrels = None;
     let mut split = None;
+    let mut model_dir: Option<PathBuf> = None;
+    let mut verbose = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -333,6 +388,8 @@ pub fn cmd_eval(args: &[String]) -> Result<(), String> {
             "--questions" => { questions = args.get(i + 1).map(PathBuf::from); i += 2; }
             "--qrels" => { qrels = args.get(i + 1).map(PathBuf::from); i += 2; }
             "--split" => { split = args.get(i + 1).cloned(); i += 2; }
+            "--model-dir" => { model_dir = args.get(i + 1).map(PathBuf::from); i += 2; }
+            "--verbose" => { verbose = true; i += 1; }
             other => return Err(format!("unknown flag '{other}'")),
         }
     }
@@ -356,8 +413,66 @@ pub fn cmd_eval(args: &[String]) -> Result<(), String> {
         }
     }
 
-    let report = run_offline_eval(&reg, &q_path, &r_path, split.as_deref())?;
+    #[cfg(any(feature = "fastembed-onnx", feature = "fastembed-onnx-dynamic"))]
+    let owned_encoder = if let Some(dir) = model_dir.as_deref() {
+        Some(
+            depth_retrieval::fastembed_cpu::FastEmbedBgeSmall::new(dir)
+                .map_err(|e| format!("failed to load model dir {}: {e}", dir.display()))?,
+        )
+    } else {
+        None
+    };
+    #[cfg(any(feature = "fastembed-onnx", feature = "fastembed-onnx-dynamic"))]
+    let enc_ref: Option<&dyn DenseEncoder> = owned_encoder.as_ref().map(|e| e as &dyn DenseEncoder);
+    #[cfg(not(any(feature = "fastembed-onnx", feature = "fastembed-onnx-dynamic")))]
+    let enc_ref: Option<&dyn DenseEncoder> = {
+        let _ = model_dir;
+        None
+    };
+
+    let (report, mut latencies_ms) =
+        run_offline_eval_measured(&reg, &q_path, &r_path, split.as_deref(), enc_ref)?;
+    if verbose {
+        let q_text = std::fs::read_to_string(&q_path).map_err(|e| e.to_string())?;
+        for line in q_text.lines().filter(|l| !l.trim().is_empty()) {
+            let row: QuestionRow = serde_json::from_str(line).map_err(|e| e.to_string())?;
+            let (Some(maj_s), true) = (row.major.as_deref(), row.mode == "text") else {
+                continue;
+            };
+            let Some(maj) = Major::parse(maj_s) else { continue };
+            let Some(idx) = reg.latest_for_major(maj) else { continue };
+            let bm25_top = score_bm25(&idx, &row.question, BM25_K1, BM25_B)
+                .ok()
+                .and_then(|v| v.first().map(|x| x.1))
+                .unwrap_or(0.0);
+            let dense_top = enc_ref
+                .and_then(|e| e.encode_query(&row.question).ok())
+                .and_then(|mut qv| {
+                    depth_retrieval::l2_normalize(&mut qv).ok()?;
+                    score_dense_exact(&idx, &qv).ok()
+                })
+                .and_then(|v| v.first().map(|x| x.1))
+                .unwrap_or(0.0);
+            eprintln!(
+                "PROBE {} [{}] bm25_top={:.4} dense_top={:.4} :: {}",
+                row.id, row.expected, bm25_top, dense_top, row.question
+            );
+        }
+    }
     println!("{}", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?);
+    if !latencies_ms.is_empty() {
+        latencies_ms.sort_unstable();
+        let p50 = latencies_ms[((latencies_ms.len() - 1) * 50) / 100];
+        let p95 = latencies_ms[((latencies_ms.len() - 1) * 95) / 100];
+        eprintln!(
+            "Eval timings ({} mode, n={}): p50={}ms, p95={}ms, wrong_release_hits={}",
+            report.retrieval_mode,
+            latencies_ms.len(),
+            p50,
+            p95,
+            report.wrong_release_hits
+        );
+    }
     Ok(())
 }
 

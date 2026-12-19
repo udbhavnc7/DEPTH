@@ -36,6 +36,13 @@ export function ErrorInspector({
   const [result, setResult] = useState<Results | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  useEffect(() => {
+    setLookupMajor(activeMajor ?? "16");
+    setRawPaste("");
+    setExtraction({ truncated: false, candidates: [] });
+    setSelectedCode(null);
+  }, [activeMajor]);
+
   // Discard volatile paste buffer when leaving foreground or closing (`04_ERRORS_PRD.md` / `PRIVACY.md`)
   useEffect(() => {
     textareaRef.current?.focus();
