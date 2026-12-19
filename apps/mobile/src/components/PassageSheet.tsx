@@ -79,7 +79,7 @@ export function PassageSheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--depth-sheet-backdrop)] backdrop-blur-[2px] sm:items-center sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -90,6 +90,7 @@ export function PassageSheet({
         aria-labelledby="passage-sheet-title"
         className="depth-sheet-enter depth-sheet-shadow depth-safe-bottom max-h-[88dvh] w-full max-w-xl overflow-y-auto rounded-t-[20px] border border-[var(--depth-line)] bg-[var(--depth-surface)] p-5 sm:rounded-[20px]"
       >
+        <div className="depth-grab-handle sm:hidden" aria-hidden="true" />
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -128,7 +129,7 @@ export function PassageSheet({
           Captured {capturedAt} · Bytes {hit.start_byte}–{hit.end_byte}
         </p>
 
-        <div className="depth-highlight-pulse mt-4 rounded-xl border border-[var(--depth-line)] border-l-4 border-l-[var(--depth-source)] bg-[var(--depth-canvas)] p-4">
+        <div className="depth-highlight-pulse mt-4 rounded-xl border border-[var(--depth-line)] border-l-[3px] border-l-[var(--depth-source)] bg-[var(--depth-excerpt-bg)] p-4">
           <pre
             className={`font-mono text-[0.9375rem] leading-[1.375rem] text-[var(--depth-ink)] ${
               wrapText ? "whitespace-pre-wrap break-words" : "overflow-x-auto whitespace-pre"

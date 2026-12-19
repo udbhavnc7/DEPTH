@@ -21,38 +21,45 @@ export function ScopePill({
   return (
     <section
       aria-label="Manual release scope"
-      className="rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] p-3"
+      className="depth-card depth-card-accent p-3.5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Layers className="h-4 w-4 shrink-0 text-[var(--depth-source)]" aria-hidden="true" />
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--depth-source)]/35 bg-[var(--depth-source)]/10">
+            <Layers className="h-4 w-4 text-[var(--depth-source)]" aria-hidden="true" />
+          </span>
           <div className="min-w-0">
-            <p className="text-[0.8125rem] leading-[1.125rem] text-[var(--depth-secondary)]">
+            <p className="truncate text-[0.72rem] font-medium uppercase tracking-wider text-[var(--depth-secondary)]">
               {profileName ? profileName : "Quick start · No profile"}
             </p>
-            <p className="text-lg font-semibold tracking-tight text-[var(--depth-ink)]">
-              {effectiveMajor ? `PostgreSQL ${effectiveMajor}` : "Choose PostgreSQL release"}
+            <p className="truncate text-[1.0625rem] font-semibold tracking-tight text-[var(--depth-ink)]">
+              {effectiveMajor ? `PostgreSQL ${effectiveMajor}` : "Choose release"}
             </p>
           </div>
-          {temporaryOverride && (
-            <span className="rounded-md border border-[var(--depth-review)] bg-[var(--depth-review)]/15 px-2 py-0.5 text-[0.75rem] font-medium text-[var(--depth-review)]">
-              Once (profile stays {activeMajor})
-            </span>
-          )}
         </div>
 
         <button
           type="button"
           onClick={onOpenScopeSheet}
-          className="inline-flex min-h-12 min-w-12 items-center gap-1.5 rounded-xl border border-[var(--depth-line)] px-3.5 text-sm font-medium text-[var(--depth-action)] hover:bg-[var(--depth-surface-elevated)]"
+          className="depth-press inline-flex min-h-12 shrink-0 items-center gap-1 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface-elevated)] px-3 text-sm font-semibold text-[var(--depth-action)] hover:border-[var(--depth-action)]/60"
           aria-label="Switch release scope"
         >
           <span>Switch</span>
           <ChevronDown className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
+      {temporaryOverride && (
+        <p className="mt-2 inline-flex rounded-full border border-[var(--depth-review)]/60 bg-[var(--depth-review)]/15 px-2.5 py-0.5 text-[0.75rem] font-semibold text-[var(--depth-review)]">
+          Once (profile stays {activeMajor})
+        </p>
+      )}
 
-      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Quick release selection">
+      {/* Tactile segmented release switcher (kokonutui smooth-tab aesthetic) */}
+      <div
+        className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-excerpt-bg)] p-1"
+        role="group"
+        aria-label="Quick release selection"
+      >
         {(["16", "17"] as const).map((major) => {
           const selected = effectiveMajor === major;
           return (
@@ -61,13 +68,19 @@ export function ScopePill({
               type="button"
               aria-pressed={selected}
               onClick={() => onSelectMajor(major)}
-              className={`min-h-12 flex-1 rounded-xl border px-4 text-sm font-semibold depth-transition ${
+              className={`depth-press inline-flex min-h-12 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold ${
                 selected
-                  ? "border-[var(--depth-action-fill)] bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)]"
-                  : "border-[var(--depth-line)] bg-transparent text-[var(--depth-ink)] hover:border-[var(--depth-action)]"
+                  ? "bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)] shadow-sm"
+                  : "text-[var(--depth-secondary)] hover:bg-[var(--depth-surface-elevated)] hover:text-[var(--depth-ink)]"
               }`}
             >
-              PostgreSQL {major}
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 rounded-full ${
+                  selected ? "bg-[#70e4f3]" : "bg-[var(--depth-line-strong)]"
+                }`}
+              />
+              <span>PostgreSQL {major}</span>
             </button>
           );
         })}

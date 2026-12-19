@@ -1,4 +1,4 @@
-import { Search, X } from "lucide-react";
+import { ArrowUpRight, Search, ShieldCheck, X } from "lucide-react";
 import type { FormEvent } from "react";
 import type { Major } from "../lib/protocol";
 
@@ -34,32 +34,38 @@ export function SearchComposer({
       <div>
         <label
           htmlFor="depth-question-input"
-          className="block text-[0.8125rem] leading-[1.125rem] font-medium text-[var(--depth-secondary)]"
+          className="sr-only"
         >
           Question or identifier
         </label>
-        <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
-          <input
-            id="depth-question-input"
-            type="search"
-            dir="auto"
-            value={query}
-            onChange={(e) => onQueryChange(e.target.value)}
-            placeholder={
-              effectiveMajor
-                ? `Ask PostgreSQL ${effectiveMajor} manual...`
-                : "Select 16 or 17, then ask a question..."
-            }
-            maxLength={512}
-            autoComplete="off"
-            spellCheck={false}
-            className="min-h-12 w-full rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] px-4 py-3 text-[1.0625rem] leading-[1.625rem] text-[var(--depth-ink)] placeholder:text-[var(--depth-secondary)]"
-          />
+        <div className="depth-composer-shell depth-card flex flex-col gap-2 p-2 sm:flex-row sm:items-center">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2">
+            <Search
+              className="h-5 w-5 shrink-0 text-[var(--depth-source)]"
+              aria-hidden="true"
+            />
+            <input
+              id="depth-question-input"
+              type="search"
+              dir="auto"
+              value={query}
+              onChange={(e) => onQueryChange(e.target.value)}
+              placeholder={
+                effectiveMajor
+                  ? `Ask PostgreSQL ${effectiveMajor} manual...`
+                  : "Select 16 or 17, then ask a question..."
+              }
+              maxLength={512}
+              autoComplete="off"
+              spellCheck={false}
+              className="min-h-12 w-full bg-transparent text-[1.0625rem] leading-[1.625rem] text-[var(--depth-ink)] placeholder:text-[var(--depth-secondary)]/85 focus:outline-none"
+            />
+          </div>
           {busy ? (
             <button
               type="button"
               onClick={onCancel}
-              className="inline-flex min-h-12 min-w-12 shrink-0 items-center justify-center gap-2 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] px-5 text-sm font-semibold text-[var(--depth-ink)]"
+              className="depth-press inline-flex min-h-12 min-w-12 shrink-0 items-center justify-center gap-2 rounded-xl border border-[var(--depth-line-strong)] bg-[var(--depth-surface-elevated)] px-5 text-sm font-semibold text-[var(--depth-ink)]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
               <span>Cancel</span>
@@ -67,7 +73,7 @@ export function SearchComposer({
           ) : (
             <button
               type="submit"
-              className="inline-flex min-h-12 min-w-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--depth-action-fill)] px-5 text-sm font-semibold text-[var(--depth-action-ink)]"
+              className="depth-press inline-flex min-h-12 min-w-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--depth-action-fill)] px-5 text-sm font-semibold text-[var(--depth-action-ink)] hover:bg-[var(--depth-action-fill-hover)]"
             >
               <Search className="h-4 w-4" aria-hidden="true" />
               <span>Search</span>
@@ -76,8 +82,14 @@ export function SearchComposer({
         </div>
       </div>
 
-      <p className="text-[0.75rem] leading-[1.125rem] text-[var(--depth-secondary)]">
-        Search sends your question and selected manual release. Never paste secrets or raw logs here — use Inspect error so only the selected error code leaves this device.
+      <p className="flex items-start gap-2 px-1 text-[0.75rem] leading-[1.125rem] text-[var(--depth-secondary)]">
+        <ShieldCheck
+          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--depth-supported)]"
+          aria-hidden="true"
+        />
+        <span>
+          Search sends your question and selected manual release. Never paste secrets or raw logs here — use Inspect error so only the selected error code leaves this device.
+        </span>
       </p>
 
       <div className="flex flex-wrap gap-2" aria-label="Example questions">
@@ -86,9 +98,10 @@ export function SearchComposer({
             key={sample}
             type="button"
             onClick={() => onQueryChange(sample)}
-            className="min-h-12 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] px-3 text-left text-[0.8125rem] leading-[1.125rem] text-[var(--depth-secondary)] hover:border-[var(--depth-action)] hover:text-[var(--depth-ink)]"
+            className="depth-press inline-flex min-h-12 items-center gap-1.5 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] px-3.5 text-left text-[0.8125rem] leading-[1.125rem] font-medium text-[var(--depth-secondary)] hover:border-[var(--depth-action)]/60 hover:text-[var(--depth-ink)]"
           >
-            {sample}
+            <span>{sample}</span>
+            <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[var(--depth-action)]" aria-hidden="true" />
           </button>
         ))}
       </div>

@@ -135,7 +135,7 @@ export function ProjectsView({
 
   return (
     <section aria-label="Projects and settings" className="space-y-4">
-      <div className="space-y-3 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] p-4">
+      <div className="depth-card depth-card-accent space-y-3 p-4">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-[1.375rem] font-semibold text-[var(--depth-ink)]">
             Project profiles
@@ -281,7 +281,7 @@ export function ProjectsView({
       />
 
       {/* Privacy & History */}
-      <div className="space-y-3 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] p-4">
+      <div className="depth-card space-y-3 p-4">
         <div className="flex items-center gap-2">
           <Shield className="h-5 w-5 text-[var(--depth-supported)]" aria-hidden="true" />
           <h2 className="text-lg font-semibold text-[var(--depth-ink)]">Privacy &amp; history</h2>
@@ -334,7 +334,7 @@ export function ProjectsView({
       </div>
 
       {/* Storage & Erasure (F25) */}
-      <div className="space-y-3 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] p-4">
+      <div className="depth-card space-y-3 p-4">
         <div className="flex items-center gap-2">
           <HardDrive className="h-5 w-5 text-[var(--depth-source)]" aria-hidden="true" />
           <h2 className="text-lg font-semibold text-[var(--depth-ink)]">Local storage</h2>

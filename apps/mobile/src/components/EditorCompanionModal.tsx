@@ -61,7 +61,7 @@ export function EditorCompanionModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--depth-sheet-backdrop)] backdrop-blur-[2px] sm:items-center sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -72,6 +72,7 @@ export function EditorCompanionModal({
         aria-labelledby="editor-companion-title"
         className="depth-sheet-enter depth-sheet-shadow depth-safe-bottom max-h-[90dvh] w-full max-w-lg space-y-4 overflow-y-auto rounded-t-[20px] border border-[var(--depth-line)] bg-[var(--depth-surface)] p-5 sm:rounded-[20px]"
       >
+        <div className="depth-grab-handle sm:hidden" aria-hidden="true" />
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Code2 className="h-5 w-5 text-[var(--depth-source)]" aria-hidden="true" />

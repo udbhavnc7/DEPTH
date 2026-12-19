@@ -93,7 +93,7 @@ export function VersionPair({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-[var(--depth-line)] px-4 text-sm font-medium text-[var(--depth-ink)]"
+          className="depth-press inline-flex min-h-12 items-center gap-2 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] px-4 text-sm font-semibold text-[var(--depth-ink)] hover:border-[var(--depth-line-strong)]"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           <span>Back to search</span>
@@ -101,7 +101,7 @@ export function VersionPair({
 
         <span
           data-testid="compare-profile-status"
-          className="font-mono text-[0.75rem] uppercase tracking-wide text-[var(--depth-secondary)]"
+          className="rounded-full border border-[var(--depth-line)] bg-[var(--depth-surface)] px-3 py-1 font-mono text-[0.7rem] font-semibold uppercase tracking-wider text-[var(--depth-secondary)]"
         >
           {profileName
             ? `${profileName} stays on ${activeMajor}`
@@ -109,16 +109,17 @@ export function VersionPair({
         </span>
       </div>
 
-      <div className="rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] p-4">
-        <p className="text-[0.8125rem] text-[var(--depth-secondary)]">
+      {/* Signature comparison header card (DEPTH_PRD.pdf Page 3) */}
+      <div className="depth-card depth-card-accent p-4">
+        <p className="font-mono text-[0.75rem] font-semibold uppercase tracking-wider text-[var(--depth-source)]">
           Comparing PostgreSQL 16 and 17
         </p>
-        <h2 className="mt-1 text-[1.375rem] leading-[1.75rem] font-semibold text-[var(--depth-ink)]">
+        <h2 className="mt-1.5 text-[1.375rem] leading-[1.75rem] font-semibold tracking-[-0.015em] text-[var(--depth-ink)]">
           {question}
         </h2>
 
         {verdict && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2" data-testid="compare-verdict">
+          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--depth-line)] pt-3" data-testid="compare-verdict">
             <VerdictPill verdict={verdict} />
             {bothReady && (
               <div className="flex flex-wrap gap-2">
@@ -126,7 +127,7 @@ export function VersionPair({
                   <button
                     type="button"
                     onClick={() => onSaveBoth(left.results, right.results)}
-                    className="inline-flex min-h-12 items-center gap-1.5 rounded-xl bg-[var(--depth-action-fill)] px-4 text-sm font-semibold text-[var(--depth-action-ink)]"
+                    className="depth-press inline-flex min-h-12 items-center gap-1.5 rounded-xl bg-[var(--depth-action-fill)] px-4 text-sm font-semibold text-[var(--depth-action-ink)] hover:bg-[var(--depth-action-fill-hover)]"
                   >
                     <BookmarkPlus className="h-4 w-4" aria-hidden="true" />
                     <span>Save both</span>
@@ -136,7 +137,7 @@ export function VersionPair({
                   <button
                     type="button"
                     onClick={() => onExportBoth(left.results, right.results)}
-                    className="inline-flex min-h-12 items-center gap-1.5 rounded-xl border border-[var(--depth-line)] px-4 text-sm font-semibold text-[var(--depth-action)]"
+                    className="depth-press inline-flex min-h-12 items-center gap-1.5 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface-elevated)] px-4 text-sm font-semibold text-[var(--depth-action)] hover:border-[var(--depth-action)]/60"
                   >
                     <Share2 className="h-4 w-4" aria-hidden="true" />
                     <span>Export handoff</span>
@@ -159,7 +160,7 @@ export function VersionPair({
 function VerdictPill({ verdict }: { verdict: CompareVerdict }) {
   if (verdict.kind === "capability_changed") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--depth-review)]/50 bg-[var(--depth-review)]/15 px-3 py-1 text-sm font-semibold text-[var(--depth-review)]">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--depth-review)]/50 bg-[var(--depth-review)]/15 px-3 py-1 text-sm font-semibold text-[var(--depth-review)]">
         <AlertTriangle className="h-4 w-4" aria-hidden="true" />
         <span>{verdict.label}</span>
       </span>
@@ -167,14 +168,14 @@ function VerdictPill({ verdict }: { verdict: CompareVerdict }) {
   }
   if (verdict.kind === "equivalent") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--depth-supported)]/50 bg-[var(--depth-supported)]/15 px-3 py-1 text-sm font-semibold text-[var(--depth-supported)]">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--depth-supported)]/50 bg-[var(--depth-supported)]/15 px-3 py-1 text-sm font-semibold text-[var(--depth-supported)]">
         <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
         <span>{verdict.label}</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--depth-source)]/50 bg-[var(--depth-source)]/15 px-3 py-1 text-sm font-semibold text-[var(--depth-source)]">
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--depth-source)]/50 bg-[var(--depth-source)]/15 px-3 py-1 text-sm font-semibold text-[var(--depth-source)]">
       <span>{verdict.label}</span>
     </span>
   );
@@ -192,11 +193,11 @@ function CompareColumn({
   return (
     <article
       aria-label={`PostgreSQL ${side.major} comparison panel`}
-      className="flex flex-col justify-between rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] p-4"
+      className="depth-card flex flex-col justify-between p-4"
     >
       <div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-mono text-[0.8125rem] font-semibold text-[var(--depth-secondary)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--depth-line)] pb-2.5">
+          <span className="font-mono text-[0.75rem] font-semibold tracking-wider text-[var(--depth-secondary)]">
             POSTGRESQL / {side.major}
           </span>
           {side.status === "ready" && side.results.finding && (
@@ -205,21 +206,25 @@ function CompareColumn({
         </div>
 
         {side.status === "loading" && (
-          <p className="mt-3 text-[0.9375rem] text-[var(--depth-secondary)]" aria-busy="true">
-            Searching PostgreSQL {side.major} manual...
-          </p>
+          <div className="mt-3 space-y-2.5" aria-busy="true">
+            <p className="text-[0.875rem] text-[var(--depth-secondary)]">
+              Searching PostgreSQL {side.major} manual...
+            </p>
+            <div className="depth-skeleton h-5 w-2/3 rounded-md" />
+            <div className="depth-skeleton h-14 w-full rounded-lg" />
+          </div>
         )}
 
         {side.status === "error" && (
           <div className="mt-3 space-y-3">
-            <p className="text-[0.9375rem] font-medium text-[var(--depth-review)]">
+            <p className="text-[0.9375rem] font-semibold text-[var(--depth-review)]">
               Lookup failed for PostgreSQL {side.major}
             </p>
             <p className="text-[0.8125rem] text-[var(--depth-secondary)]">{side.message}</p>
             <button
               type="button"
               onClick={() => onRetry(side.major)}
-              className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-[var(--depth-line)] px-4 text-sm font-semibold text-[var(--depth-action)]"
+              className="depth-press inline-flex min-h-12 items-center gap-2 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface-elevated)] px-4 text-sm font-semibold text-[var(--depth-action)] hover:border-[var(--depth-action)]/60"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
               <span>Retry PostgreSQL {side.major}</span>
@@ -234,13 +239,15 @@ function CompareColumn({
         )}
 
         {side.status === "ready" && side.results.hits[0] && (
-          <div className="mt-3 space-y-2">
-            <h3 className="text-lg font-semibold text-[var(--depth-ink)]">
+          <div className="mt-3 space-y-2.5">
+            <h3 className="text-lg font-semibold tracking-tight text-[var(--depth-ink)]">
               {side.results.hits[0].heading}
             </h3>
-            <p className="border-l-2 border-[var(--depth-source)] pl-3 text-[0.9375rem] leading-[1.45rem] text-[var(--depth-ink)]">
-              {side.results.hits[0].excerpt}
-            </p>
+            <div className="rounded-xl border border-[var(--depth-line)] border-l-[3px] border-l-[var(--depth-source)] bg-[var(--depth-excerpt-bg)] p-3">
+              <p className="text-[0.9375rem] leading-[1.45rem] text-[var(--depth-ink)]">
+                {side.results.hits[0].excerpt}
+              </p>
+            </div>
           </div>
         )}
       </div>
@@ -250,7 +257,7 @@ function CompareColumn({
           <button
             type="button"
             onClick={(e) => onOpenHit(side.results.hits[0]!, side.results, e.currentTarget)}
-            className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-[var(--depth-line)] px-4 text-sm font-semibold text-[var(--depth-action)]"
+            className="depth-press inline-flex min-h-12 items-center gap-2 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface-elevated)] px-4 text-sm font-semibold text-[var(--depth-action)] hover:border-[var(--depth-action)]/60"
           >
             <BookOpen className="h-4 w-4" aria-hidden="true" />
             <span>Open manual / {side.major}</span>

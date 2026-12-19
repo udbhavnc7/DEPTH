@@ -131,16 +131,20 @@ export function LibraryView({
 
   return (
     <section aria-label="Saved offline library" className="space-y-4">
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Library sections">
+      <div
+        className="depth-tab-rail flex gap-1.5 overflow-x-auto rounded-xl border border-[var(--depth-line)] bg-[var(--depth-excerpt-bg)] p-1.5"
+        role="tablist"
+        aria-label="Library sections"
+      >
         <button
           type="button"
           role="tab"
           aria-selected={subView === "decisions"}
           onClick={() => setSubView("decisions")}
-          className={`min-h-12 rounded-xl border px-3.5 text-sm font-semibold ${
+          className={`depth-press shrink-0 min-h-12 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap ${
             subView === "decisions"
-              ? "border-[var(--depth-action-fill)] bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)]"
-              : "border-[var(--depth-line)] text-[var(--depth-ink)]"
+              ? "bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)] shadow-sm"
+              : "text-[var(--depth-secondary)] hover:bg-[var(--depth-surface-elevated)] hover:text-[var(--depth-ink)]"
           }`}
         >
           Decisions ({decisions.length})
@@ -150,10 +154,10 @@ export function LibraryView({
           role="tab"
           aria-selected={subView === "review"}
           onClick={() => setSubView("review")}
-          className={`min-h-12 rounded-xl border px-3.5 text-sm font-semibold ${
+          className={`depth-press shrink-0 min-h-12 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap ${
             subView === "review"
-              ? "border-[var(--depth-action-fill)] bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)]"
-              : "border-[var(--depth-line)] text-[var(--depth-ink)]"
+              ? "bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)] shadow-sm"
+              : "text-[var(--depth-secondary)] hover:bg-[var(--depth-surface-elevated)] hover:text-[var(--depth-ink)]"
           }`}
         >
           Upgrade Review ({reviewRuns.length})
@@ -163,10 +167,10 @@ export function LibraryView({
           role="tab"
           aria-selected={subView === "inbox"}
           onClick={() => setSubView("inbox")}
-          className={`min-h-12 rounded-xl border px-3.5 text-sm font-semibold ${
+          className={`depth-press shrink-0 min-h-12 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap ${
             subView === "inbox"
-              ? "border-[var(--depth-action-fill)] bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)]"
-              : "border-[var(--depth-line)] text-[var(--depth-ink)]"
+              ? "bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)] shadow-sm"
+              : "text-[var(--depth-secondary)] hover:bg-[var(--depth-surface-elevated)] hover:text-[var(--depth-ink)]"
           }`}
         >
           Change Inbox ({changedCount})
@@ -176,10 +180,10 @@ export function LibraryView({
           role="tab"
           aria-selected={subView === "investigations"}
           onClick={() => setSubView("investigations")}
-          className={`min-h-12 rounded-xl border px-3.5 text-sm font-semibold ${
+          className={`depth-press shrink-0 min-h-12 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap ${
             subView === "investigations"
-              ? "border-[var(--depth-action-fill)] bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)]"
-              : "border-[var(--depth-line)] text-[var(--depth-ink)]"
+              ? "bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)] shadow-sm"
+              : "text-[var(--depth-secondary)] hover:bg-[var(--depth-surface-elevated)] hover:text-[var(--depth-ink)]"
           }`}
         >
           Investigations ({investigations.length})
@@ -189,10 +193,10 @@ export function LibraryView({
           role="tab"
           aria-selected={subView === "recall"}
           onClick={() => setSubView("recall")}
-          className={`min-h-12 rounded-xl border px-3.5 text-sm font-semibold ${
+          className={`depth-press shrink-0 min-h-12 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap ${
             subView === "recall"
-              ? "border-[var(--depth-action-fill)] bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)]"
-              : "border-[var(--depth-line)] text-[var(--depth-ink)]"
+              ? "bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)] shadow-sm"
+              : "text-[var(--depth-secondary)] hover:bg-[var(--depth-surface-elevated)] hover:text-[var(--depth-ink)]"
           }`}
         >
           Recall ({recallCards.length})
@@ -202,10 +206,10 @@ export function LibraryView({
           role="tab"
           aria-selected={subView === "packs"}
           onClick={() => setSubView("packs")}
-          className={`min-h-12 rounded-xl border px-3.5 text-sm font-semibold ${
+          className={`depth-press shrink-0 min-h-12 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap ${
             subView === "packs"
-              ? "border-[var(--depth-action-fill)] bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)]"
-              : "border-[var(--depth-line)] text-[var(--depth-ink)]"
+              ? "bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)] shadow-sm"
+              : "text-[var(--depth-secondary)] hover:bg-[var(--depth-surface-elevated)] hover:text-[var(--depth-ink)]"
           }`}
         >
           Offline Packs ({installedPacks.length})
@@ -216,10 +220,10 @@ export function LibraryView({
             role="tab"
             aria-selected={subView === "team"}
             onClick={() => setSubView("team")}
-            className={`min-h-12 rounded-xl border px-3.5 text-sm font-semibold ${
+            className={`depth-press shrink-0 min-h-12 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap ${
               subView === "team"
-                ? "border-[var(--depth-action-fill)] bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)]"
-                : "border-[var(--depth-line)] text-[var(--depth-ink)]"
+                ? "bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)] shadow-sm"
+                : "text-[var(--depth-secondary)] hover:bg-[var(--depth-surface-elevated)] hover:text-[var(--depth-ink)]"
             }`}
           >
             Team
@@ -270,7 +274,7 @@ export function LibraryView({
         <TeamCollectionView decisions={decisions} teamClient={teamClient} />
       ) : (
         <>
-      <div className="rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] p-4 space-y-3">
+      <div className="depth-card depth-card-accent space-y-3 p-4">
         <div>
           <label htmlFor="library-filter-input" className="block text-[0.8125rem] font-medium text-[var(--depth-secondary)]">
             Search saved decisions offline
@@ -288,17 +292,20 @@ export function LibraryView({
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2" aria-label="Filter by release">
+        <div
+          className="grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-excerpt-bg)] p-1"
+          aria-label="Filter by release"
+        >
           {(["all", "16", "17"] as const).map((m) => (
             <button
               key={m}
               type="button"
               aria-pressed={majorFilter === m}
               onClick={() => setMajorFilter(m)}
-              className={`min-h-12 rounded-xl border px-3.5 text-sm font-medium ${
+              className={`depth-press min-h-12 rounded-lg px-1.5 text-xs font-semibold whitespace-nowrap ${
                 majorFilter === m
-                  ? "border-[var(--depth-action-fill)] bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)]"
-                  : "border-[var(--depth-line)] text-[var(--depth-ink)]"
+                  ? "bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)] shadow-sm"
+                  : "text-[var(--depth-secondary)] hover:bg-[var(--depth-surface-elevated)] hover:text-[var(--depth-ink)]"
               }`}
             >
               {m === "all" ? "All releases" : `PostgreSQL ${m}`}

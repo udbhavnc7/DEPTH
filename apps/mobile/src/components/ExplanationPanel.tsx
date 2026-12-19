@@ -63,9 +63,9 @@ export function ExplanationPanel({ answer, loading, onOpenCitation }: Explanatio
   return (
     <section
       aria-label="Cited explanation"
-      className="space-y-3 rounded-xl border border-[var(--depth-action)]/40 bg-[var(--depth-surface)] p-4"
+      className="depth-card depth-card-accent depth-compare-enter space-y-3 border-[var(--depth-action)]/45 p-4"
     >
-      <div className="flex items-center gap-2 text-[0.8125rem] font-semibold text-[var(--depth-action)]">
+      <div className="flex items-center gap-2 text-[0.75rem] font-semibold uppercase tracking-wider text-[var(--depth-action)]">
         <Sparkles className="h-4 w-4" aria-hidden="true" />
         <span>Cited explanation · PostgreSQL {answer.results.scope.major}</span>
       </div>

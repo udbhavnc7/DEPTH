@@ -4,37 +4,57 @@
 [data-theme="dark"] {
   color-scheme: dark;
   --depth-canvas: #09090b;
-  --depth-surface: #17171d;
-  --depth-surface-elevated: #1f1f28;
+  --depth-surface: #131319;
+  --depth-surface-elevated: #1b1b24;
+  --depth-excerpt-bg: #0e0e14;
   --depth-ink: #fafafa;
   --depth-secondary: #b9bac8;
-  --depth-line: #343441;
+  --depth-line: #2d2d3a;
+  --depth-line-strong: #434357;
+  --depth-card-edge: rgba(255, 255, 255, 0.055);
   --depth-action: #b6a3ff;
   --depth-action-fill: #5633c7;
+  --depth-action-fill-hover: #6542da;
   --depth-action-ink: #ffffff;
   --depth-source: #70e4f3;
   --depth-supported: #68e1b4;
   --depth-review: #ffca70;
-  --depth-grid-line: rgba(182, 163, 255, 0.045);
-  --depth-wash: radial-gradient(90% 55% at 50% 0%, rgba(86, 51, 199, 0.14), transparent 70%);
+  --depth-grid-line: rgba(182, 163, 255, 0.042);
+  --depth-glow-violet: rgba(86, 51, 199, 0.19);
+  --depth-glow-cyan: rgba(112, 228, 243, 0.075);
+  --depth-wash:
+    radial-gradient(85% 42% at 50% -6%, var(--depth-glow-violet), transparent 68%),
+    radial-gradient(50% 30% at 88% 4%, var(--depth-glow-cyan), transparent 72%);
+  --depth-sheet-backdrop: rgba(4, 4, 8, 0.72);
+  --depth-focus-halo: rgba(182, 163, 255, 0.22);
 }
 
 [data-theme="light"] {
   color-scheme: light;
   --depth-canvas: #f8f9fb;
   --depth-surface: #ffffff;
-  --depth-surface-elevated: #ffffff;
+  --depth-surface-elevated: #f2f4f9;
+  --depth-excerpt-bg: #f4f6fa;
   --depth-ink: #101119;
   --depth-secondary: #505669;
   --depth-line: #d6d9e3;
+  --depth-line-strong: #aeb4c7;
+  --depth-card-edge: rgba(255, 255, 255, 0.9);
   --depth-action: #5633c7;
   --depth-action-fill: #5633c7;
+  --depth-action-fill-hover: #4928b5;
   --depth-action-ink: #ffffff;
   --depth-source: #006878;
   --depth-supported: #006844;
   --depth-review: #884300;
-  --depth-grid-line: rgba(86, 51, 199, 0.045);
-  --depth-wash: radial-gradient(90% 55% at 50% 0%, rgba(86, 51, 199, 0.07), transparent 70%);
+  --depth-grid-line: rgba(86, 51, 199, 0.04);
+  --depth-glow-violet: rgba(86, 51, 199, 0.09);
+  --depth-glow-cyan: rgba(0, 104, 120, 0.055);
+  --depth-wash:
+    radial-gradient(85% 42% at 50% -6%, var(--depth-glow-violet), transparent 68%),
+    radial-gradient(50% 30% at 88% 4%, var(--depth-glow-cyan), transparent 72%);
+  --depth-sheet-backdrop: rgba(16, 17, 25, 0.42);
+  --depth-focus-halo: rgba(86, 51, 199, 0.16);
 }
 
 @layer base {
@@ -43,6 +63,8 @@
     background-color: var(--depth-canvas);
     color: var(--depth-ink);
     -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
   }
 
   body {
@@ -58,26 +80,103 @@
   kbd,
   .font-mono {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    font-variant-numeric: tabular-nums;
   }
 
   :focus-visible {
     outline: 3px solid var(--depth-action);
     outline-offset: 2px;
   }
+
+  button,
+  select,
+  summary {
+    -webkit-tap-highlight-color: transparent;
+  }
 }
 
-/* Static PatternCraft-inspired subtle blueprint wash — zero WebGL in reading surfaces */
+/* Static PatternCraft dot/grid + Neat-inspired dual atmospheric wash (zero WebGL on reading surfaces) */
 .depth-canvas-bg {
   background-color: var(--depth-canvas);
   background-image:
-    var(--depth-wash),
+    radial-gradient(85% 42% at 50% -6%, var(--depth-glow-violet), transparent 68%),
+    radial-gradient(50% 30% at 88% 4%, var(--depth-glow-cyan), transparent 72%),
     linear-gradient(to right, var(--depth-grid-line) 1px, transparent 1px),
     linear-gradient(to bottom, var(--depth-grid-line) 1px, transparent 1px);
-  background-size: 100% 100%, 32px 32px, 32px 32px;
+  background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+  background-repeat: no-repeat, no-repeat, repeat, repeat;
+  background-position: 0 0, 0 0, -1px -1px, -1px -1px;
+}
+
+/* Elevated neutral surface with subtle inner top edge highlight */
+.depth-card {
+  position: relative;
+  border-radius: 14px;
+  border: 1px solid var(--depth-line);
+  background-color: var(--depth-surface);
+  box-shadow: inset 0 1px 0 var(--depth-card-edge);
+}
+
+/* Static ShineBorder-inspired top cyan-to-violet hairline accent for signature cards */
+.depth-card-accent {
+  overflow: hidden;
+}
+
+.depth-card-accent::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--depth-source) 28%,
+    var(--depth-action) 68%,
+    transparent 100%
+  );
+  opacity: 0.65;
+}
+
+/* Command-bar focus glow */
+.depth-composer-shell {
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.depth-composer-shell:focus-within {
+  border-color: var(--depth-action);
+  box-shadow:
+    inset 0 1px 0 var(--depth-card-edge),
+    0 0 0 3px var(--depth-focus-halo);
+}
+
+/* Tactile button response */
+.depth-press {
+  transition:
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.depth-press:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .depth-sheet-shadow {
-  box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.45);
+  box-shadow:
+    0 -12px 40px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 var(--depth-card-edge);
+}
+
+.depth-grab-handle {
+  width: 2.5rem;
+  height: 0.25rem;
+  border-radius: 9999px;
+  background-color: var(--depth-line-strong);
+  margin-inline: auto;
+  margin-bottom: 0.75rem;
 }
 
 .depth-gutters {
@@ -98,6 +197,28 @@
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
+/* Horizontal scrollable segmented tab rail with clean hidden scrollbar */
+.depth-tab-rail {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.depth-tab-rail::-webkit-scrollbar {
+  display: none;
+}
+
+/* Static/subtle loading placeholder honoring design/ANIMATIONS.md */
+.depth-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--depth-surface-elevated) 25%,
+    var(--depth-line) 50%,
+    var(--depth-surface-elevated) 75%
+  );
+  background-size: 200% 100%;
+  animation: depth-shimmer 1.4s ease-in-out infinite;
+}
+
 /* Motion budget from design/ANIMATIONS.md */
 .depth-sheet-enter {
   animation: depth-sheet-in 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
@@ -109,6 +230,23 @@
 
 .depth-highlight-pulse {
   animation: depth-highlight-fade 180ms ease-out forwards;
+}
+
+.depth-save-pop {
+  animation: depth-fade-in 120ms ease-out forwards;
+}
+
+.depth-bar-fill {
+  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes depth-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
 }
 
 @keyframes depth-sheet-in {
@@ -125,18 +263,20 @@
 @keyframes depth-fade-in {
   from {
     opacity: 0;
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
+    transform: translateY(0);
   }
 }
 
 @keyframes depth-highlight-fade {
   from {
-    background-color: rgba(112, 228, 243, 0.24);
+    background-color: rgba(112, 228, 243, 0.22);
   }
   to {
-    background-color: rgba(112, 228, 243, 0.1);
+    background-color: var(--depth-excerpt-bg);
   }
 }
 
@@ -144,7 +284,12 @@
   .depth-sheet-enter,
   .depth-compare-enter,
   .depth-highlight-pulse,
-  .depth-transition {
+  .depth-save-pop,
+  .depth-skeleton,
+  .depth-transition,
+  .depth-press,
+  .depth-composer-shell,
+  .depth-bar-fill {
     animation: none !important;
     transition: none !important;
     transform: none !important;
