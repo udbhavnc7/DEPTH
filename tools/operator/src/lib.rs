@@ -457,7 +457,7 @@ pub fn cmd_build_dense(args: &[String]) -> Result<(), String> {
     let manifest = load_manifest_artifact(&manifest_path).map_err(|e| e.to_string())?;
     let encoder = depth_retrieval::fastembed_cpu::FastEmbedBgeSmall::new(&model_dir)
         .map_err(|e| e.to_string())?;
-    let dense = depth_retrieval::build_dense_matrix(&manifest.chunks, &encoder)
+    let dense = depth_retrieval::build_dense_matrix_for_manifest(&manifest, &encoder)
         .map_err(|e| e.to_string())?;
     let out_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
     let sha = write_dense_artifact(out_dir, &manifest.snapshot_id, &dense)

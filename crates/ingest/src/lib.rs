@@ -647,13 +647,14 @@ pub fn ingest_html_page(
         }
     }
 
-    // Extract reviewed merge.returning predicate facts on sql-merge.html
-    if stem == "sql-merge" {
-        if major == Major::V16 {
-            if let Some(chunk) = chunks.iter().find(|c| {
-                let low = c.body.to_lowercase();
-                low.contains("no returning clause") || low.contains("does not support returning")
-            }) {
+    // Extract reviewed merge.returning predicate facts on MERGE/RETURNING/release docs
+    if major == Major::V16 && stem == "sql-merge" {
+        for chunk in &chunks {
+            let low = chunk.body.to_lowercase();
+            if low.contains("no returning clause")
+                || low.contains("does not support returning")
+                || low.contains("cannot contain returning")
+            {
                 facts.push(ReviewedFact {
                     predicate: "merge.returning".to_string(),
                     value: FindingValue::Unsupported,
@@ -662,11 +663,12 @@ pub fn ingest_html_page(
                     review_revision: PARSER_REVISION.to_string(),
                 });
             }
-        } else if major == Major::V17 {
-            if let Some(chunk) = chunks
-                .iter()
-                .find(|c| c.body.contains("RETURNING") && c.body.contains("MERGE"))
-            {
+        }
+    } else if major == Major::V17
+        && matches!(stem.as_str(), "sql-merge" | "dml-returning" | "release-17")
+    {
+        for chunk in &chunks {
+            if chunk.body.contains("RETURNING") && chunk.body.contains("MERGE") {
                 facts.push(ReviewedFact {
                     predicate: "merge.returning".to_string(),
                     value: FindingValue::Supported,

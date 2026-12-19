@@ -116,6 +116,41 @@ pub fn tokenize(input: &str) -> Vec<String> {
 }
 
 /// Builds an immutable `SnapshotIndex` from a verified `SnapshotManifest`.
+/// Strips PostgreSQL DocBook page title prefixes so bare headings carry parent context.
+pub fn clean_section_title(heading: &str) -> &str {
+    let trimmed = heading.trim();
+    if let Some(rest) = trimmed.strip_prefix("PostgreSQL: Documentation:") {
+        let rest = rest.trim_start();
+        for prefix in ["16:", "17:"] {
+            if let Some(after) = rest.strip_prefix(prefix) {
+                return after.trim();
+            }
+        }
+        return rest;
+    }
+    trimmed
+}
+
+/// Combines parent section title and chunk heading without duplicating shared prefixes.
+pub fn contextual_chunk_heading(section_heading: Option<&str>, chunk_heading: &str) -> String {
+    let chunk_trim = chunk_heading.trim();
+    let Some(sec_raw) = section_heading else {
+        return chunk_trim.to_string();
+    };
+    let sec_title = clean_section_title(sec_raw);
+    if sec_title.is_empty()
+        || chunk_trim
+            .to_ascii_lowercase()
+            .contains(&sec_title.to_ascii_lowercase())
+    {
+        chunk_trim.to_string()
+    } else if chunk_trim.is_empty() {
+        sec_title.to_string()
+    } else {
+        format!("{sec_title} — {chunk_trim}")
+    }
+}
+
 pub fn build_snapshot_index(
     manifest: &SnapshotManifest,
     state: SnapshotState,
@@ -162,8 +197,12 @@ pub fn build_snapshot_index(
             )));
         }
 
-        // Index heading + body together
-        let combined = format!("{}\n{}", chunk.heading, chunk.body);
+        // Index section context + heading + body together
+        let contextual_heading = contextual_chunk_heading(
+            sections.get(&chunk.section_id).map(|s| s.heading.as_str()),
+            &chunk.heading,
+        );
+        let combined = format!("{contextual_heading}\n{}", chunk.body);
         let tokens = tokenize(&combined);
         let doc_len = tokens.len() as u32;
         if doc_len == 0 {

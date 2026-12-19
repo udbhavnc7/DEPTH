@@ -1,8 +1,10 @@
 //! Scope-bound hybrid retrieval (Lua BM25 + exact float32 dense scan + Lua RRF),
 //! direct SQLSTATE lookup, conflict detection, and post-ranking revalidation.
 
-use depth_index::{tokenize, CatalogRegistry, DenseMatrix, SnapshotIndex};
-use depth_ingest::IngestedChunk;
+use depth_index::{
+    contextual_chunk_heading, tokenize, CatalogRegistry, DenseMatrix, SnapshotIndex,
+};
+use depth_ingest::{IngestedChunk, SnapshotManifest};
 use depth_lua_host::{LuaPolicyEngine, PostingInput};
 use depth_protocol::{
     sha256_hex, ErrorCode, Finding, Hit, Major, Query, QueryMode, RequestId, ResultOutcome,
@@ -81,6 +83,27 @@ pub fn build_dense_matrix(
     chunks: &[IngestedChunk],
     encoder: &dyn DenseEncoder,
 ) -> Result<DenseMatrix, RetrievalError> {
+    encode_chunks_dense(chunks, None, encoder)
+}
+
+/// Builds a row-aligned float32 `DenseMatrix` with parent section headings from a manifest.
+pub fn build_dense_matrix_for_manifest(
+    manifest: &SnapshotManifest,
+    encoder: &dyn DenseEncoder,
+) -> Result<DenseMatrix, RetrievalError> {
+    let sections: HashMap<&str, &str> = manifest
+        .sections
+        .iter()
+        .map(|s| (s.id.as_str(), s.heading.as_str()))
+        .collect();
+    encode_chunks_dense(&manifest.chunks, Some(&sections), encoder)
+}
+
+fn encode_chunks_dense(
+    chunks: &[IngestedChunk],
+    sections: Option<&HashMap<&str, &str>>,
+    encoder: &dyn DenseEncoder,
+) -> Result<DenseMatrix, RetrievalError> {
     let dim = encoder.dim();
     if dim == 0 {
         return Err(RetrievalError::Internal("encoder dim must be > 0".to_string()));
@@ -88,7 +111,14 @@ pub fn build_dense_matrix(
     let mut data = Vec::with_capacity(chunks.len() * dim);
     let mut raw_bytes = Vec::with_capacity(chunks.len() * dim * 4);
     for chunk in chunks {
-        let mut vec = encoder.encode_passage(&chunk.heading, &chunk.body)?;
+        let heading = match sections {
+            Some(sec_map) => contextual_chunk_heading(
+                sec_map.get(chunk.section_id.as_str()).copied(),
+                &chunk.heading,
+            ),
+            None => chunk.heading.clone(),
+        };
+        let mut vec = encoder.encode_passage(&heading, &chunk.body)?;
         if vec.len() != dim {
             return Err(RetrievalError::Internal("passage vector dimension mismatch".to_string()));
         }
@@ -166,6 +196,59 @@ pub fn is_local_runtime_question(text: &str) -> bool {
 }
 
 /// Pure Rust BM25 reference implementation matching `engine/BM25.md`.
+fn is_query_filler(term: &str) -> bool {
+    matches!(
+        term,
+        "a" | "an"
+            | "are"
+            | "be"
+            | "can"
+            | "could"
+            | "did"
+            | "do"
+            | "does"
+            | "how"
+            | "i"
+            | "is"
+            | "it"
+            | "may"
+            | "might"
+            | "my"
+            | "should"
+            | "that"
+            | "the"
+            | "this"
+            | "use"
+            | "used"
+            | "using"
+            | "was"
+            | "we"
+            | "were"
+            | "what"
+            | "when"
+            | "where"
+            | "which"
+            | "who"
+            | "why"
+            | "would"
+            | "you"
+    )
+}
+
+fn bm25_query_terms(query_text: &str) -> BTreeSet<String> {
+    let raw: BTreeSet<String> = tokenize(query_text).into_iter().collect();
+    let filtered: BTreeSet<String> = raw
+        .iter()
+        .filter(|t| !is_query_filler(t.as_str()))
+        .cloned()
+        .collect();
+    if filtered.is_empty() {
+        raw
+    } else {
+        filtered
+    }
+}
+
 pub fn score_bm25(
     index: &SnapshotIndex,
     query_text: &str,
@@ -181,13 +264,15 @@ pub fn score_bm25(
         ));
     }
 
-    let unique_terms: BTreeSet<String> = tokenize(query_text).into_iter().collect();
+    let unique_terms = bm25_query_terms(query_text);
     if unique_terms.is_empty() {
         return Ok(Vec::new());
     }
 
     let n = index.chunks.len() as f64;
     let mut scores: HashMap<usize, f64> = HashMap::new();
+    let mut matched_idf: HashMap<usize, f64> = HashMap::new();
+    let mut total_idf = 0.0_f64;
 
     for term in unique_terms {
         let Some(postings) = index.postings.get(&term) else {
@@ -201,6 +286,7 @@ pub fn score_bm25(
         if !idf.is_finite() || idf < 0.0 {
             return Err(RetrievalError::Internal("non-finite idf".to_string()));
         }
+        total_idf += idf;
 
         for posting in postings {
             let doc_len = *index.doc_lengths.get(posting.doc_ord).ok_or_else(|| {
@@ -218,8 +304,11 @@ pub fn score_bm25(
                 return Err(RetrievalError::Internal("non-finite BM25 contribution".to_string()));
             }
             *scores.entry(posting.doc_ord).or_insert(0.0) += contrib;
+            *matched_idf.entry(posting.doc_ord).or_insert(0.0) += idf;
         }
     }
+
+    apply_idf_coverage(&mut scores, &matched_idf, total_idf);
 
     sort_ranked_scores(index, scores)
 }
@@ -235,12 +324,14 @@ pub fn score_bm25_lua(
     if index.chunks.is_empty() {
         return Ok(Vec::new());
     }
-    let unique_terms: BTreeSet<String> = tokenize(query_text).into_iter().collect();
+    let unique_terms = bm25_query_terms(query_text);
     if unique_terms.is_empty() {
         return Ok(Vec::new());
     }
 
-    let mut owned_batches: Vec<(Vec<PostingInput>, usize)> = Vec::new();
+    let n = index.chunks.len() as f64;
+    let mut owned_batches: Vec<(Vec<PostingInput>, usize, f64)> = Vec::new();
+    let mut total_idf = 0.0_f64;
     for term in unique_terms {
         if let Some(postings) = index.postings.get(&term) {
             let inputs: Vec<PostingInput> = postings
@@ -251,7 +342,9 @@ pub fn score_bm25_lua(
                 })
                 .collect();
             let df = inputs.len();
-            owned_batches.push((inputs, df));
+            let idf = (1.0 + (n - df as f64 + 0.5) / (df as f64 + 0.5)).ln();
+            total_idf += idf;
+            owned_batches.push((inputs, df, idf));
         }
     }
 
@@ -261,10 +354,10 @@ pub fn score_bm25_lua(
 
     let refs: Vec<(&[PostingInput], usize)> = owned_batches
         .iter()
-        .map(|(v, df)| (v.as_slice(), *df))
+        .map(|(v, df, _)| (v.as_slice(), *df))
         .collect();
 
-    let scores = lua_engine
+    let mut scores = lua_engine
         .accumulate_bm25(
             &refs,
             index.chunks.len(),
@@ -275,7 +368,29 @@ pub fn score_bm25_lua(
         )
         .map_err(|e| RetrievalError::Internal(e.to_string()))?;
 
+    let mut matched_idf: HashMap<usize, f64> = HashMap::new();
+    for (inputs, _, idf) in &owned_batches {
+        for p in inputs {
+            *matched_idf.entry(p.doc_ord).or_insert(0.0) += *idf;
+        }
+    }
+    apply_idf_coverage(&mut scores, &matched_idf, total_idf);
+
     sort_ranked_scores(index, scores)
+}
+
+fn apply_idf_coverage(
+    scores: &mut HashMap<usize, f64>,
+    matched_idf: &HashMap<usize, f64>,
+    total_idf: f64,
+) {
+    if total_idf <= 0.0 {
+        return;
+    }
+    for (doc_ord, score) in scores {
+        let coverage = matched_idf.get(doc_ord).copied().unwrap_or(0.0) / total_idf;
+        *score *= coverage * coverage;
+    }
 }
 
 fn sort_ranked_scores(
@@ -610,19 +725,29 @@ pub fn execute_hybrid_search(
         lower_q.contains("merge") && (lower_q.contains("returning") || lower_q.contains("return"));
 
     let finding = if wants_merge_returning {
-        snapshot
-            .facts
-            .iter()
-            .find(|f| {
-                f.predicate == "merge.returning"
-                    && hits.iter().any(|h| h.chunk_id == f.chunk_id)
-            })
-            .map(|f| Finding {
-                predicate: f.predicate.clone(),
-                value: f.value,
-                label: f.label.clone(),
-                evidence: vec![f.chunk_id.clone()],
-            })
+        let mut matched_template = None;
+        let mut evidence = Vec::new();
+        let mut seen_evidence = HashSet::new();
+        for hit in &hits {
+            if let Some(fact) = snapshot
+                .facts
+                .iter()
+                .find(|f| f.predicate == "merge.returning" && f.chunk_id == hit.chunk_id)
+            {
+                if matched_template.is_none() {
+                    matched_template = Some(fact);
+                }
+                if seen_evidence.insert(fact.chunk_id.as_str().to_string()) && evidence.len() < 5 {
+                    evidence.push(fact.chunk_id.clone());
+                }
+            }
+        }
+        matched_template.map(|f| Finding {
+            predicate: f.predicate.clone(),
+            value: f.value,
+            label: f.label.clone(),
+            evidence,
+        })
     } else {
         None
     };

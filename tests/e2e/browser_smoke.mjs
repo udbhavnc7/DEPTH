@@ -44,8 +44,8 @@ async function run() {
     await page.getByLabel("Question or identifier").fill("Can MERGE use RETURNING?");
     await page.getByRole("button", { name: "Search" }).click();
 
-    await page.getByText("Unsupported").waitFor({ timeout: 10000 });
-    await page.getByRole("button", { name: "Why this result" }).click();
+    await page.getByText("Unsupported").first().waitFor({ timeout: 10000 });
+    await page.getByRole("button", { name: "Why this result" }).first().click();
     await page.locator('[data-testid="trace-details"]').waitFor();
 
     // Open source passage sheet and close
