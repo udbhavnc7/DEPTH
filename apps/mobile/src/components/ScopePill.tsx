@@ -29,8 +29,8 @@ export function ScopePill({
             <Layers className="h-4 w-4 text-[var(--depth-source)]" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <p className="truncate text-[0.72rem] font-medium uppercase tracking-wider text-[var(--depth-secondary)]">
-              {profileName ? profileName : "Quick start · No profile"}
+            <p className="truncate text-[0.7rem] font-medium uppercase tracking-wider text-[var(--depth-secondary)]">
+              {profileName ? profileName : "Quick start"}
             </p>
             <p className="truncate text-[1.0625rem] font-semibold tracking-tight text-[var(--depth-ink)]">
               {effectiveMajor ? `PostgreSQL ${effectiveMajor}` : "Choose release"}
@@ -68,7 +68,7 @@ export function ScopePill({
               type="button"
               aria-pressed={selected}
               onClick={() => onSelectMajor(major)}
-              className={`depth-press inline-flex min-h-12 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold ${
+              className={`depth-press inline-flex min-h-12 items-center justify-center gap-1.5 rounded-lg px-2 text-[0.8125rem] sm:text-sm font-semibold whitespace-nowrap ${
                 selected
                   ? "bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)] shadow-sm"
                   : "text-[var(--depth-secondary)] hover:bg-[var(--depth-surface-elevated)] hover:text-[var(--depth-ink)]"

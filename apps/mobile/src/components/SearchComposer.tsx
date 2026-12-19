@@ -52,8 +52,8 @@ export function SearchComposer({
               onChange={(e) => onQueryChange(e.target.value)}
               placeholder={
                 effectiveMajor
-                  ? `Ask PostgreSQL ${effectiveMajor} manual...`
-                  : "Select 16 or 17, then ask a question..."
+                  ? `Ask PostgreSQL ${effectiveMajor}...`
+                  : "Pick 16 or 17, then ask..."
               }
               maxLength={512}
               autoComplete="off"
