@@ -664,7 +664,7 @@ pub fn execute_hybrid_search(
     Ok(results)
 }
 
-#[cfg(feature = "fastembed-onnx")]
+#[cfg(any(feature = "fastembed-onnx", feature = "fastembed-onnx-dynamic"))]
 pub mod fastembed_cpu {
     use super::{l2_normalize, DenseEncoder, RetrievalError};
     use fastembed::{EmbeddingModel, TextEmbedding, TextInitOptions};

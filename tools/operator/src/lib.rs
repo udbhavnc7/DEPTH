@@ -442,7 +442,7 @@ pub fn cmd_fetch(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(feature = "fastembed-onnx")]
+#[cfg(any(feature = "fastembed-onnx", feature = "fastembed-onnx-dynamic"))]
 pub fn cmd_build_dense(args: &[String]) -> Result<(), String> {
     let manifest_path = args
         .windows(2)
@@ -472,8 +472,8 @@ pub fn cmd_build_dense(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(feature = "fastembed-onnx"))]
+#[cfg(not(any(feature = "fastembed-onnx", feature = "fastembed-onnx-dynamic")))]
 pub fn cmd_build_dense(_args: &[String]) -> Result<(), String> {
     let _ = (load_dense_artifact, write_dense_artifact);
-    Err("Rebuild depth-operator with --features fastembed-onnx to encode dense vectors.".to_string())
+    Err("Rebuild depth-operator with --features fastembed-onnx or fastembed-onnx-dynamic to encode dense vectors.".to_string())
 }

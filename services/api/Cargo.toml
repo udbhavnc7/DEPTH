@@ -7,6 +7,7 @@ license = "MIT"
 [features]
 default = []
 fastembed-onnx = ["depth_retrieval/fastembed-onnx"]
+fastembed-onnx-dynamic = ["depth_retrieval/fastembed-onnx-dynamic"]
 
 [dependencies]
 axum = "0.8"

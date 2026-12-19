@@ -6,12 +6,13 @@ license = "MIT"
 
 [features]
 default = []
-fastembed-onnx = ["dep:fastembed"]
+fastembed-onnx = ["dep:fastembed", "fastembed/ort-download-binaries-rustls-tls"]
+fastembed-onnx-dynamic = ["dep:fastembed", "fastembed/ort-load-dynamic"]
 
 [dependencies]
 depth_index = { path = "../index" }
 depth_ingest = { path = "../ingest" }
 depth_lua_host = { path = "../lua-host" }
 depth_protocol = { path = "../protocol" }
-fastembed = { version = "8.0", default-features = false, features = ["onnx", "ort-download-binaries-rustls-tls", "hf-hub-rustls-tls", "fancy-regex"], optional = true }
+fastembed = { version = "8.0", default-features = false, features = ["onnx", "hf-hub-rustls-tls", "fancy-regex"], optional = true }
 thiserror = "2"

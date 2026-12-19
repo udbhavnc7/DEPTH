@@ -81,7 +81,7 @@ fn build_dev_seed_registry() -> CatalogRegistry {
 }
 
 fn build_optional_encoder() -> Option<Arc<dyn DenseEncoder>> {
-    #[cfg(feature = "fastembed-onnx")]
+    #[cfg(any(feature = "fastembed-onnx", feature = "fastembed-onnx-dynamic"))]
     {
         if let Ok(model_dir) = std::env::var("DEPTH_MODEL_DIR") {
             if !model_dir.trim().is_empty() {

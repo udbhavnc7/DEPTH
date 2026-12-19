@@ -7,5 +7,8 @@
     "test:mobile": "pnpm --filter @depth/mobile test",
     "typecheck": "pnpm --filter @depth/mobile typecheck",
     "check:contracts": "python contracts/check.py"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
   }
 }

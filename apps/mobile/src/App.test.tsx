@@ -456,7 +456,7 @@ describe("DEPTH R1 acceptance scenarios (T03–T18)", () => {
       false
     );
 
-    const { rerender } = render(<App adapter={dynamicAdapter} deviceStore={devStore} />);
+    const { unmount } = render(<App adapter={dynamicAdapter} deviceStore={devStore} />);
 
     // AT-F27: stale catalog warning appears in Catalog sheet
     await user.click(screen.getByRole("button", { name: "Catalog" }));
@@ -475,19 +475,14 @@ describe("DEPTH R1 acceptance scenarios (T03–T18)", () => {
     );
     await user.click(screen.getByRole("button", { name: "Close source passage" }));
 
-    // Refresh catalog to pg16-r2 by remounting cleanly with updated catalog response
-    await act(async () => {
-      const nextCat = await dynamicAdapter.getCatalog();
-      expect(nextCat.entries[0]?.scope.snapshot).toBe("pg16-r2");
-    });
-
-    // Re-render fresh App instance where catalogCall returns pg16-r2
+    // Refresh catalog to pg16-r2 by unmounting and remounting cleanly
+    unmount();
     resetStore();
     useAppStore.getState().setHistoryEnabled(true);
-    rerender(<App adapter={dynamicAdapter} deviceStore={devStore} />);
+    render(<App adapter={dynamicAdapter} deviceStore={devStore} />);
 
     // AT-F06: reopening old recent query prompts explicitly for pg16-r2
-    const recentBtn = await screen.findByRole("button", { name: /max_connections/i });
+    const recentBtn = await screen.findByRole("button", { name: /max_connections.*pg16-r1/i });
     await user.click(recentBtn);
     expect(
       await screen.findByRole("heading", { name: "Catalog updated since this search" })
