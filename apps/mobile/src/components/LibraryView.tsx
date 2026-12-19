@@ -8,23 +8,28 @@ import {
   Trash2,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import type {
-  CollectionRecord,
-  DeviceStoreClient,
-  SavedDecision,
+import {
+  collectChangedDecisions,
+  type CollectionRecord,
+  type DeviceStoreClient,
+  type ReviewRunRecord,
+  type SavedDecision,
 } from "../lib/deviceStore";
 import type { SearchAdapter } from "../lib/fixtureAdapter";
 import type { Catalog, Hit, Major, Results, Scope } from "../lib/protocol";
 import { buildPublicHandoffMarkdownLocal } from "../lib/deviceStore";
+import { UpgradeWorkspace } from "./UpgradeWorkspace";
 
 interface LibraryViewProps {
   decisions: SavedDecision[];
   collections: CollectionRecord[];
+  reviewRuns?: ReviewRunRecord[];
   catalog: Catalog | null;
   adapter: SearchAdapter | null;
   deviceStore: DeviceStoreClient;
   scopeForMajor: (major: Major) => Scope;
   onRefresh: () => Promise<void>;
+  onRefreshCatalog?: () => Promise<void>;
   onOpenEvidence: (hit: Hit, scope: Scope, capturedAt: string, triggerEl: HTMLButtonElement) => void;
   onOpenHandoff: (markdown: string) => void;
 }
@@ -32,14 +37,17 @@ interface LibraryViewProps {
 export function LibraryView({
   decisions,
   collections,
+  reviewRuns = [],
   catalog,
   adapter,
   deviceStore,
   scopeForMajor,
   onRefresh,
+  onRefreshCatalog,
   onOpenEvidence,
   onOpenHandoff,
 }: LibraryViewProps) {
+  const [subView, setSubView] = useState<"decisions" | "review" | "inbox">("decisions");
   const [filterText, setFilterText] = useState("");
   const [majorFilter, setMajorFilter] = useState<Major | "all">("all");
   const [collectionFilter, setCollectionFilter] = useState<string | "all">("all");
@@ -69,6 +77,11 @@ export function LibraryView({
     });
   }, [collectionFilter, decisions, filterText, majorFilter]);
 
+  const changedCount = useMemo(
+    () => collectChangedDecisions(decisions, catalog).length,
+    [catalog, decisions]
+  );
+
   const selectedDecision = decisions.find((d) => d.id === selectedId) ?? null;
 
   const handleCreateCollection = async () => {
@@ -79,7 +92,7 @@ export function LibraryView({
     await onRefresh();
   };
 
-  if (selectedDecision) {
+  if (selectedDecision && subView === "decisions") {
     return (
       <DecisionDetail
         decision={selectedDecision}
@@ -98,6 +111,64 @@ export function LibraryView({
 
   return (
     <section aria-label="Saved offline library" className="space-y-4">
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Library sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subView === "decisions"}
+          onClick={() => setSubView("decisions")}
+          className={`min-h-12 rounded-xl border px-3.5 text-sm font-semibold ${
+            subView === "decisions"
+              ? "border-[var(--depth-action-fill)] bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)]"
+              : "border-[var(--depth-line)] text-[var(--depth-ink)]"
+          }`}
+        >
+          Decisions ({decisions.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subView === "review"}
+          onClick={() => setSubView("review")}
+          className={`min-h-12 rounded-xl border px-3.5 text-sm font-semibold ${
+            subView === "review"
+              ? "border-[var(--depth-action-fill)] bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)]"
+              : "border-[var(--depth-line)] text-[var(--depth-ink)]"
+          }`}
+        >
+          Upgrade Review ({reviewRuns.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subView === "inbox"}
+          onClick={() => setSubView("inbox")}
+          className={`min-h-12 rounded-xl border px-3.5 text-sm font-semibold ${
+            subView === "inbox"
+              ? "border-[var(--depth-action-fill)] bg-[var(--depth-action-fill)] text-[var(--depth-action-ink)]"
+              : "border-[var(--depth-line)] text-[var(--depth-ink)]"
+          }`}
+        >
+          Change Inbox ({changedCount})
+        </button>
+      </div>
+
+      {subView !== "decisions" ? (
+        <UpgradeWorkspace
+          mode={subView === "inbox" ? "inbox" : "review"}
+          decisions={decisions}
+          runs={reviewRuns}
+          catalog={catalog}
+          adapter={adapter}
+          deviceStore={deviceStore}
+          scopeForMajor={scopeForMajor}
+          onRefresh={onRefresh}
+          {...(onRefreshCatalog ? { onRefreshCatalog } : {})}
+          onOpenHandoff={onOpenHandoff}
+          onStageFromInbox={() => setSubView("review")}
+        />
+      ) : (
+        <>
       <div className="rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] p-4 space-y-3">
         <div>
           <label htmlFor="library-filter-input" className="block text-[0.8125rem] font-medium text-[var(--depth-secondary)]">
@@ -237,6 +308,8 @@ export function LibraryView({
             );
           })}
         </ul>
+      )}
+        </>
       )}
     </section>
   );

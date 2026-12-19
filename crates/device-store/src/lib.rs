@@ -10,9 +10,43 @@ use std::path::Path;
 use thiserror::Error;
 
 pub const DEVICE_SCHEMA_SQL: &str = include_str!("../../../contracts/device.sql");
+pub const DEVICE_MIGRATION_V2_SQL: &str = "
+BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS review_run(
+ id TEXT PRIMARY KEY NOT NULL,
+ target_major TEXT NOT NULL CHECK(target_major IN ('16','17')),
+ target_snapshot TEXT NOT NULL,
+ status TEXT NOT NULL CHECK(status IN ('preview','running','paused','completed','cancelled')),
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS review_row(
+ run_id TEXT NOT NULL REFERENCES review_run(id) ON DELETE CASCADE,
+ decision_id TEXT NOT NULL REFERENCES decision(id) ON DELETE CASCADE,
+ ord INTEGER NOT NULL CHECK(ord >= 0),
+ question TEXT NOT NULL CHECK(length(question) BETWEEN 1 AND 512),
+ mode TEXT NOT NULL CHECK(mode IN ('text','sqlstate')),
+ prior_major TEXT NOT NULL CHECK(prior_major IN ('16','17')),
+ prior_snapshot TEXT NOT NULL,
+ prior_finding TEXT NOT NULL,
+ prior_verdict TEXT NOT NULL CHECK(prior_verdict IN ('supported','unsupported','defined','unknown')),
+ machine_label TEXT NOT NULL CHECK(machine_label IN ('pending','matching','contradictory','missing','failed')),
+ human_status TEXT NOT NULL CHECK(human_status IN ('open','reviewed')),
+ new_snapshot TEXT,
+ new_finding TEXT,
+ new_verdict TEXT CHECK(new_verdict IS NULL OR new_verdict IN ('supported','unsupported','defined','unknown')),
+ new_source_url TEXT,
+ error_message TEXT,
+ updated_at TEXT NOT NULL,
+ PRIMARY KEY(run_id, decision_id)
+);
+PRAGMA user_version = 2;
+COMMIT;
+";
 pub const MAX_LIBRARY_BYTES: u64 = 50 * 1024 * 1024;
 pub const MAX_ERROR_PASTE_BYTES: usize = 8 * 1024;
 pub const MAX_RECENT_ITEMS: usize = 30;
+pub const MAX_REVIEW_BATCH: usize = 10;
 
 #[derive(Debug, Error)]
 pub enum DeviceStoreError {
@@ -130,6 +164,71 @@ pub struct PublicHandoffInput {
     pub captures: Vec<PublicHandoffCapture>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReviewRowInput {
+    pub decision_id: String,
+    pub question: String,
+    pub mode: String,
+    pub prior_major: String,
+    pub prior_snapshot: String,
+    pub prior_finding: String,
+    pub prior_verdict: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CreateReviewRunInput {
+    pub id: String,
+    pub target_major: String,
+    pub target_snapshot: String,
+    pub created_at: String,
+    pub rows: Vec<ReviewRowInput>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReviewRowRecord {
+    pub run_id: String,
+    pub decision_id: String,
+    pub ord: i64,
+    pub question: String,
+    pub mode: String,
+    pub prior_major: String,
+    pub prior_snapshot: String,
+    pub prior_finding: String,
+    pub prior_verdict: String,
+    pub machine_label: String,
+    pub human_status: String,
+    pub new_snapshot: Option<String>,
+    pub new_finding: Option<String>,
+    pub new_verdict: Option<String>,
+    pub new_source_url: Option<String>,
+    pub error_message: Option<String>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReviewRunRecord {
+    pub id: String,
+    pub target_major: String,
+    pub target_snapshot: String,
+    pub status: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub rows: Vec<ReviewRowRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReviewRowResultUpdate {
+    pub run_id: String,
+    pub decision_id: String,
+    pub machine_label: String,
+    pub new_snapshot: Option<String>,
+    pub new_finding: Option<String>,
+    pub new_verdict: Option<String>,
+    pub new_source_url: Option<String>,
+    pub error_message: Option<String>,
+    pub updated_at: String,
+}
+
 pub struct DeviceStore {
     conn: Connection,
 }
@@ -137,7 +236,19 @@ pub struct DeviceStore {
 impl DeviceStore {
     pub fn open(path: &Path) -> Result<Self, DeviceStoreError> {
         let conn = Connection::open(path)?;
-        Self::init_conn(conn)
+        let user_version: i64 = conn.query_row("PRAGMA user_version;", [], |r| r.get(0))?;
+        let backup_path = if user_version == 1 && path.exists() {
+            let bak = path.with_extension("v1.bak");
+            let _ = std::fs::copy(path, &bak);
+            Some(bak)
+        } else {
+            None
+        };
+        let store = Self::init_conn(conn)?;
+        if let Some(bak) = backup_path {
+            let _ = std::fs::remove_file(bak);
+        }
+        Ok(store)
     }
 
     pub fn open_in_memory() -> Result<Self, DeviceStoreError> {
@@ -147,10 +258,19 @@ impl DeviceStore {
 
     fn init_conn(conn: Connection) -> Result<Self, DeviceStoreError> {
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
-        let user_version: i64 = conn.query_row("PRAGMA user_version;", [], |r| r.get(0))?;
+        let mut user_version: i64 = conn.query_row("PRAGMA user_version;", [], |r| r.get(0))?;
         if user_version == 0 {
             conn.execute_batch(DEVICE_SCHEMA_SQL)?;
+            user_version = 1;
         }
+        if user_version < 2 {
+            conn.execute_batch(DEVICE_MIGRATION_V2_SQL)?;
+        }
+        // Never resume background upload runs automatically after client restart (AT-F31)
+        conn.execute(
+            "UPDATE review_run SET status = 'paused' WHERE status = 'running'",
+            [],
+        )?;
         let fk_violations: Vec<String> = conn
             .prepare("PRAGMA foreign_key_check;")?
             .query_map([], |r| r.get::<_, String>(0))?
@@ -679,7 +799,9 @@ impl DeviceStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch(
-            "DELETE FROM membership;
+            "DELETE FROM review_row;
+             DELETE FROM review_run;
+             DELETE FROM membership;
              DELETE FROM collection;
              DELETE FROM note;
              DELETE FROM evidence;
@@ -692,6 +814,308 @@ impl DeviceStore {
         tx.commit()?;
         Ok(())
     }
+
+    /// Creates a persisted R2 upgrade review batch capped at 10 rows (`F29`, `AT-F29`).
+    pub fn create_review_run(
+        &mut self,
+        input: &CreateReviewRunInput,
+    ) -> Result<ReviewRunRecord, DeviceStoreError> {
+        if self.db_size_bytes()? >= MAX_LIBRARY_BYTES {
+            return Err(DeviceStoreError::StorageLimitExceeded);
+        }
+        if Major::parse(&input.target_major).is_none() || input.target_snapshot.trim().is_empty() {
+            return Err(DeviceStoreError::Validation("invalid review target scope".to_string()));
+        }
+        if !is_valid_utc_rfc3339(&input.created_at) {
+            return Err(DeviceStoreError::Validation("invalid created_at".to_string()));
+        }
+        if input.rows.is_empty() || input.rows.len() > MAX_REVIEW_BATCH {
+            return Err(DeviceStoreError::Validation(format!(
+                "review batch must contain 1..={MAX_REVIEW_BATCH} items"
+            )));
+        }
+
+        let mut seen_decisions = HashSet::new();
+        for row in &input.rows {
+            if Major::parse(&row.prior_major).is_none() {
+                return Err(DeviceStoreError::Validation("invalid prior_major".to_string()));
+            }
+            if row.question.is_empty() || row.question.len() > 512 {
+                return Err(DeviceStoreError::Validation("invalid review row question".to_string()));
+            }
+            if !matches!(row.mode.as_str(), "text" | "sqlstate") {
+                return Err(DeviceStoreError::Validation("invalid review row mode".to_string()));
+            }
+            if !matches!(
+                row.prior_verdict.as_str(),
+                "supported" | "unsupported" | "defined" | "unknown"
+            ) {
+                return Err(DeviceStoreError::Validation("invalid prior_verdict".to_string()));
+            }
+            if !seen_decisions.insert(row.decision_id.as_str()) {
+                return Err(DeviceStoreError::Validation("duplicate decision in review run".to_string()));
+            }
+        }
+
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT INTO review_run (id, target_major, target_snapshot, status, created_at, updated_at)
+             VALUES (?1, ?2, ?3, 'running', ?4, ?4)",
+            params![input.id, input.target_major, input.target_snapshot, input.created_at],
+        )?;
+        for (ord, row) in input.rows.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO review_row
+                 (run_id, decision_id, ord, question, mode, prior_major, prior_snapshot, prior_finding, prior_verdict,
+                  machine_label, human_status, new_snapshot, new_finding, new_verdict, new_source_url, error_message, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'pending', 'open', NULL, NULL, NULL, NULL, NULL, ?10)",
+                params![
+                    input.id,
+                    row.decision_id,
+                    ord as i64,
+                    row.question,
+                    row.mode,
+                    row.prior_major,
+                    row.prior_snapshot,
+                    row.prior_finding,
+                    row.prior_verdict,
+                    input.created_at,
+                ],
+            )?;
+        }
+        tx.commit()?;
+        self.get_review_run(&input.id)
+    }
+
+    pub fn get_review_run(&self, run_id: &str) -> Result<ReviewRunRecord, DeviceStoreError> {
+        let mut run = self
+            .conn
+            .query_row(
+                "SELECT id, target_major, target_snapshot, status, created_at, updated_at
+                 FROM review_run WHERE id = ?1",
+                params![run_id],
+                |r| {
+                    Ok(ReviewRunRecord {
+                        id: r.get(0)?,
+                        target_major: r.get(1)?,
+                        target_snapshot: r.get(2)?,
+                        status: r.get(3)?,
+                        created_at: r.get(4)?,
+                        updated_at: r.get(5)?,
+                        rows: Vec::new(),
+                    })
+                },
+            )
+            .optional()?
+            .ok_or(DeviceStoreError::NotFound)?;
+
+        let mut stmt = self.conn.prepare(
+            "SELECT run_id, decision_id, ord, question, mode, prior_major, prior_snapshot, prior_finding,
+                    prior_verdict, machine_label, human_status, new_snapshot, new_finding, new_verdict,
+                    new_source_url, error_message, updated_at
+             FROM review_row WHERE run_id = ?1 ORDER BY ord ASC",
+        )?;
+        run.rows = stmt
+            .query_map(params![run_id], |r| {
+                Ok(ReviewRowRecord {
+                    run_id: r.get(0)?,
+                    decision_id: r.get(1)?,
+                    ord: r.get(2)?,
+                    question: r.get(3)?,
+                    mode: r.get(4)?,
+                    prior_major: r.get(5)?,
+                    prior_snapshot: r.get(6)?,
+                    prior_finding: r.get(7)?,
+                    prior_verdict: r.get(8)?,
+                    machine_label: r.get(9)?,
+                    human_status: r.get(10)?,
+                    new_snapshot: r.get(11)?,
+                    new_finding: r.get(12)?,
+                    new_verdict: r.get(13)?,
+                    new_source_url: r.get(14)?,
+                    error_message: r.get(15)?,
+                    updated_at: r.get(16)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(run)
+    }
+
+    pub fn list_review_runs(&self) -> Result<Vec<ReviewRunRecord>, DeviceStoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM review_run ORDER BY updated_at DESC, id ASC")?;
+        let ids = stmt
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut runs = Vec::with_capacity(ids.len());
+        for id in ids {
+            runs.push(self.get_review_run(&id)?);
+        }
+        Ok(runs)
+    }
+
+    pub fn update_review_row_result(
+        &mut self,
+        upd: &ReviewRowResultUpdate,
+    ) -> Result<(), DeviceStoreError> {
+        if !matches!(
+            upd.machine_label.as_str(),
+            "pending" | "matching" | "contradictory" | "missing" | "failed"
+        ) {
+            return Err(DeviceStoreError::Validation("invalid machine_label".to_string()));
+        }
+        if let Some(ref v) = upd.new_verdict {
+            if !matches!(v.as_str(), "supported" | "unsupported" | "defined" | "unknown") {
+                return Err(DeviceStoreError::Validation("invalid new_verdict".to_string()));
+            }
+        }
+        if let Some(ref url) = upd.new_source_url {
+            if !is_valid_pg_doc_url(url, None) {
+                return Err(DeviceStoreError::Validation("invalid new_source_url".to_string()));
+            }
+        }
+        if !is_valid_utc_rfc3339(&upd.updated_at) {
+            return Err(DeviceStoreError::Validation("invalid updated_at".to_string()));
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
+            "UPDATE review_row
+             SET machine_label = ?3, new_snapshot = ?4, new_finding = ?5, new_verdict = ?6,
+                 new_source_url = ?7, error_message = ?8, updated_at = ?9
+             WHERE run_id = ?1 AND decision_id = ?2",
+            params![
+                upd.run_id,
+                upd.decision_id,
+                upd.machine_label,
+                upd.new_snapshot,
+                upd.new_finding,
+                upd.new_verdict,
+                upd.new_source_url,
+                upd.error_message,
+                upd.updated_at,
+            ],
+        )?;
+        if changed == 0 {
+            return Err(DeviceStoreError::NotFound);
+        }
+        tx.execute(
+            "UPDATE review_run SET updated_at = ?2 WHERE id = ?1",
+            params![upd.run_id, upd.updated_at],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn set_review_row_human_status(
+        &mut self,
+        run_id: &str,
+        decision_id: &str,
+        human_status: &str,
+        updated_at: &str,
+    ) -> Result<(), DeviceStoreError> {
+        if !matches!(human_status, "open" | "reviewed") {
+            return Err(DeviceStoreError::Validation("invalid human_status".to_string()));
+        }
+        if !is_valid_utc_rfc3339(updated_at) {
+            return Err(DeviceStoreError::Validation("invalid updated_at".to_string()));
+        }
+        let changed = self.conn.execute(
+            "UPDATE review_row SET human_status = ?3, updated_at = ?4
+             WHERE run_id = ?1 AND decision_id = ?2",
+            params![run_id, decision_id, human_status, updated_at],
+        )?;
+        if changed == 0 {
+            return Err(DeviceStoreError::NotFound);
+        }
+        Ok(())
+    }
+
+    pub fn set_review_run_status(
+        &mut self,
+        run_id: &str,
+        status: &str,
+        updated_at: &str,
+    ) -> Result<(), DeviceStoreError> {
+        if !matches!(status, "preview" | "running" | "paused" | "completed" | "cancelled") {
+            return Err(DeviceStoreError::Validation("invalid review run status".to_string()));
+        }
+        if !is_valid_utc_rfc3339(updated_at) {
+            return Err(DeviceStoreError::Validation("invalid updated_at".to_string()));
+        }
+        let changed = self.conn.execute(
+            "UPDATE review_run SET status = ?2, updated_at = ?3 WHERE id = ?1",
+            params![run_id, status, updated_at],
+        )?;
+        if changed == 0 {
+            return Err(DeviceStoreError::NotFound);
+        }
+        Ok(())
+    }
+}
+
+fn label_export_priority(label: &str) -> u8 {
+    match label {
+        "failed" => 0,
+        "contradictory" => 1,
+        "missing" => 2,
+        "pending" => 3,
+        "matching" => 4,
+        _ => 5,
+    }
+}
+
+/// Builds a public-only upgrade checklist Markdown export ordering open and failed rows first (`F32`, `AT-F32`).
+pub fn build_public_upgrade_checklist_markdown(
+    run: &ReviewRunRecord,
+) -> Result<String, DeviceStoreError> {
+    if Major::parse(&run.target_major).is_none() {
+        return Err(DeviceStoreError::Validation("invalid target_major".to_string()));
+    }
+    let mut rows = run.rows.clone();
+    rows.sort_by(|a, b| {
+        let a_open = u8::from(a.human_status != "open");
+        let b_open = u8::from(b.human_status != "open");
+        a_open
+            .cmp(&b_open)
+            .then_with(|| label_export_priority(&a.machine_label).cmp(&label_export_priority(&b.machine_label)))
+            .then_with(|| a.ord.cmp(&b.ord))
+    });
+
+    let need_review = rows
+        .iter()
+        .filter(|r| matches!(r.machine_label.as_str(), "contradictory" | "missing"))
+        .count();
+    let failed = rows.iter().filter(|r| r.machine_label == "failed").count();
+
+    let mut md = format!(
+        "## Upgrade checklist: PostgreSQL {} ({})\n\nStatus: {need_review} need review · {failed} lookup failed\n",
+        run.target_major, run.target_snapshot
+    );
+    for row in rows {
+        if let Some(ref url) = row.new_source_url {
+            if !is_valid_pg_doc_url(url, None) {
+                return Err(DeviceStoreError::Validation("invalid checklist URL".to_string()));
+            }
+        }
+        let status_tag = format!("[{} · {}]", row.human_status, row.machine_label);
+        let evidence_line = if let Some(ref err) = row.error_message {
+            format!("Lookup error: {err}")
+        } else if let (Some(ref finding), Some(ref url)) = (&row.new_finding, &row.new_source_url) {
+            format!("{finding} — {url}")
+        } else {
+            format!("Prior PostgreSQL {} ({}): {}", row.prior_major, row.prior_snapshot, row.prior_finding)
+        };
+        md.push_str(&format!(
+            "\n- {} **{}** ({} -> {})\n  {}\n",
+            status_tag, row.question, row.prior_major, run.target_major, evidence_line
+        ));
+    }
+    Ok(md)
 }
 
 /// Extracts candidate 5-character SQLSTATE codes locally from at most 8 KiB of volatile paste input (`F16`, `F17`).

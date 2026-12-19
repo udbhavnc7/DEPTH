@@ -1,10 +1,11 @@
 use depth_device_store::{
-    build_public_handoff_markdown, extract_sqlstate_candidates, CollectionRecord, DeviceStore,
-    ProjectRecord, PublicHandoffInput, RecentRecord, SaveDecisionInput, SavedDecision,
-    SqlstateExtraction, StorageUsage,
+    build_public_handoff_markdown, build_public_upgrade_checklist_markdown,
+    extract_sqlstate_candidates, CollectionRecord, CreateReviewRunInput, DeviceStore,
+    ProjectRecord, PublicHandoffInput, RecentRecord, ReviewRowResultUpdate, ReviewRunRecord,
+    SaveDecisionInput, SavedDecision, SqlstateExtraction, StorageUsage,
 };
-use depth_protocol::{is_valid_pg_doc_url, Answer, Catalog, Query, Results};
-use serde::Serialize;
+use depth_protocol::{is_valid_pg_doc_url, Answer, Catalog, ErrorResponse, Query, Results};
+use serde::{de::DeserializeOwned, Serialize};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -203,26 +204,130 @@ fn storage_usage(state: tauri::State<'_, MobileState>) -> Result<StorageUsage, S
 fn erase_local_library(state: tauri::State<'_, MobileState>) -> Result<(), String> {
     let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
     guard.erase_all().map_err(|e| e.to_string())?;
-    let _ = &state.db_path;
+    if let Some(ref db_path) = state.db_path {
+        let _ = std::fs::remove_file(db_path.with_extension("v1.bak"));
+    }
     Ok(())
 }
 
 #[tauri::command]
-async fn fetch_corpora(state: tauri::State<'_, MobileState>) -> Result<Catalog, String> {
+fn create_review_run(
+    state: tauri::State<'_, MobileState>,
+    input: CreateReviewRunInput,
+) -> Result<ReviewRunRecord, String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.create_review_run(&input).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_review_runs(state: tauri::State<'_, MobileState>) -> Result<Vec<ReviewRunRecord>, String> {
+    let guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard.list_review_runs().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn update_review_row_result(
+    state: tauri::State<'_, MobileState>,
+    update: ReviewRowResultUpdate,
+) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .update_review_row_result(&update)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_review_row_human_status(
+    state: tauri::State<'_, MobileState>,
+    run_id: String,
+    decision_id: String,
+    human_status: String,
+    updated_at: String,
+) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .set_review_row_human_status(&run_id, &decision_id, &human_status, &updated_at)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_review_run_status(
+    state: tauri::State<'_, MobileState>,
+    run_id: String,
+    status: String,
+    updated_at: String,
+) -> Result<(), String> {
+    let mut guard = state.store.lock().map_err(|_| "store lock failed".to_string())?;
+    guard
+        .set_review_run_status(&run_id, &status, &updated_at)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn preview_upgrade_checklist(run: ReviewRunRecord) -> Result<String, String> {
+    build_public_upgrade_checklist_markdown(&run).map_err(|e| e.to_string())
+}
+
+async fn read_api_error_or_status(resp: reqwest::Response, label: &str) -> String {
+    let status = resp.status();
+    let code = status.as_u16();
+    if let Ok(err) = resp.json::<ErrorResponse>().await {
+        if err.validate().is_ok() {
+            if let Ok(json) = serde_json::to_string(&err) {
+                return format!("DEPTH_API_ERROR:{code}:{json}");
+            }
+        }
+    }
+    format!("{label} request failed with HTTP {status}")
+}
+
+async fn get_json_endpoint<T: DeserializeOwned>(
+    state: &MobileState,
+    path: &str,
+    label: &str,
+) -> Result<T, String> {
     let origin = state
         .api_origin
         .as_deref()
         .ok_or_else(|| "API origin not configured".to_string())?;
     let resp = state
         .http
-        .get(format!("{origin}/v1/corpora"))
+        .get(format!("{origin}{path}"))
         .send()
         .await
         .map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
-        return Err(format!("Catalog request failed with HTTP {}", resp.status()));
+        return Err(read_api_error_or_status(resp, label).await);
     }
-    let catalog: Catalog = resp.json().await.map_err(|e| e.to_string())?;
+    resp.json::<T>().await.map_err(|e| e.to_string())
+}
+
+async fn post_json_endpoint<T: DeserializeOwned, B: Serialize>(
+    state: &MobileState,
+    path: &str,
+    body: &B,
+    label: &str,
+) -> Result<T, String> {
+    let origin = state
+        .api_origin
+        .as_deref()
+        .ok_or_else(|| "API origin not configured".to_string())?;
+    let resp = state
+        .http
+        .post(format!("{origin}{path}"))
+        .json(body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(read_api_error_or_status(resp, label).await);
+    }
+    resp.json::<T>().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn fetch_corpora(state: tauri::State<'_, MobileState>) -> Result<Catalog, String> {
+    let catalog: Catalog = get_json_endpoint(&state, "/v1/corpora", "Catalog").await?;
     catalog.validate().map_err(|e| e.to_string())?;
     Ok(catalog)
 }
@@ -233,21 +338,7 @@ async fn search_passages(
     query: Query,
 ) -> Result<Results, String> {
     query.validate().map_err(|e| e.to_string())?;
-    let origin = state
-        .api_origin
-        .as_deref()
-        .ok_or_else(|| "API origin not configured".to_string())?;
-    let resp = state
-        .http
-        .post(format!("{origin}/v1/search"))
-        .json(&query)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("Search request failed with HTTP {}", resp.status()));
-    }
-    let results: Results = resp.json().await.map_err(|e| e.to_string())?;
+    let results: Results = post_json_endpoint(&state, "/v1/search", &query, "Search").await?;
     results.validate().map_err(|e| e.to_string())?;
     if results.scope != query.scope {
         return Err("Scope mismatch in server response".to_string());
@@ -261,21 +352,7 @@ async fn ask_explanation(
     query: Query,
 ) -> Result<Answer, String> {
     query.validate().map_err(|e| e.to_string())?;
-    let origin = state
-        .api_origin
-        .as_deref()
-        .ok_or_else(|| "API origin not configured".to_string())?;
-    let resp = state
-        .http
-        .post(format!("{origin}/v1/ask"))
-        .json(&query)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("Explanation request failed with HTTP {}", resp.status()));
-    }
-    let answer: Answer = resp.json().await.map_err(|e| e.to_string())?;
+    let answer: Answer = post_json_endpoint(&state, "/v1/ask", &query, "Explanation").await?;
     answer.validate().map_err(|e| e.to_string())?;
     if answer.results.scope != query.scope {
         return Err("Scope mismatch in explanation response".to_string());
@@ -331,6 +408,12 @@ pub fn run() {
             clear_recent_searches,
             storage_usage,
             erase_local_library,
+            create_review_run,
+            list_review_runs,
+            update_review_row_result,
+            set_review_row_human_status,
+            set_review_run_status,
+            preview_upgrade_checklist,
             fetch_corpora,
             search_passages,
             ask_explanation,

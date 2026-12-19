@@ -1,10 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntime } from "./apiAdapter";
-import { isValidPgDocUrl, type Major } from "./protocol";
+import { isValidPgDocUrl, type Catalog, type Major, type Results } from "./protocol";
 
 export const MAX_ERROR_PASTE_BYTES = 8 * 1024;
 export const MAX_RECENT_ITEMS = 30;
 export const MAX_LIBRARY_BYTES = 50 * 1024 * 1024;
+export const MAX_REVIEW_BATCH = 10;
 
 export interface ProjectRecord {
   id: string;
@@ -89,6 +90,71 @@ export interface PublicHandoffInput {
   captures: PublicHandoffCapture[];
 }
 
+export type ReviewMachineLabel = "pending" | "matching" | "contradictory" | "missing" | "failed";
+export type ReviewHumanStatus = "open" | "reviewed";
+export type ReviewRunStatus = "preview" | "running" | "paused" | "completed" | "cancelled";
+
+export interface ReviewRowInput {
+  decision_id: string;
+  question: string;
+  mode: "text" | "sqlstate";
+  prior_major: Major;
+  prior_snapshot: string;
+  prior_finding: string;
+  prior_verdict: "supported" | "unsupported" | "defined" | "unknown";
+}
+
+export interface CreateReviewRunInput {
+  id: string;
+  target_major: Major;
+  target_snapshot: string;
+  created_at: string;
+  rows: ReviewRowInput[];
+}
+
+export interface ReviewRowRecord extends ReviewRowInput {
+  run_id: string;
+  ord: number;
+  machine_label: ReviewMachineLabel;
+  human_status: ReviewHumanStatus;
+  new_snapshot: string | null;
+  new_finding: string | null;
+  new_verdict: "supported" | "unsupported" | "defined" | "unknown" | null;
+  new_source_url: string | null;
+  error_message: string | null;
+  updated_at: string;
+}
+
+export interface ReviewRunRecord {
+  id: string;
+  target_major: Major;
+  target_snapshot: string;
+  status: ReviewRunStatus;
+  created_at: string;
+  updated_at: string;
+  rows: ReviewRowRecord[];
+}
+
+export interface ReviewRowResultUpdate {
+  run_id: string;
+  decision_id: string;
+  machine_label: ReviewMachineLabel;
+  new_snapshot: string | null;
+  new_finding: string | null;
+  new_verdict: "supported" | "unsupported" | "defined" | "unknown" | null;
+  new_source_url: string | null;
+  error_message: string | null;
+  updated_at: string;
+}
+
+export interface ChangedDecisionItem {
+  decision: SavedDecision;
+  major: Major;
+  priorSnapshot: string;
+  reason: "newer_snapshot" | "retired_snapshot";
+  currentSnapshot: string;
+}
+
 export function extractSqlstateCandidatesLocal(rawPaste: string): SqlstateExtraction {
   const encoder = new TextEncoder();
   const bytes = encoder.encode(rawPaste);
@@ -142,6 +208,134 @@ export function buildPublicHandoffMarkdownLocal(input: PublicHandoffInput): stri
   return lines.join("\n");
 }
 
+export function classifyReviewResult(
+  priorVerdict: "supported" | "unsupported" | "defined" | "unknown",
+  res: Results
+): {
+  machineLabel: ReviewMachineLabel;
+  newFinding: string | null;
+  newVerdict: "supported" | "unsupported" | "defined" | "unknown";
+  newSourceUrl: string | null;
+} {
+  if (res.outcome !== "matches" || res.hits.length === 0) {
+    return {
+      machineLabel: "missing",
+      newFinding: null,
+      newVerdict: "unknown",
+      newSourceUrl: null,
+    };
+  }
+  const topHit = res.hits[0]!;
+  const newVerdict = res.finding?.value ?? "unknown";
+  const newFinding = res.finding
+    ? `${res.finding.label}: ${res.finding.value}`
+    : `${topHit.heading} (PostgreSQL ${res.scope.major})`;
+
+  let machineLabel: ReviewMachineLabel = "matching";
+  if (priorVerdict !== "unknown" && newVerdict !== "unknown") {
+    machineLabel = priorVerdict === newVerdict ? "matching" : "contradictory";
+  } else if (priorVerdict !== newVerdict) {
+    machineLabel = "contradictory";
+  }
+
+  return {
+    machineLabel,
+    newFinding,
+    newVerdict,
+    newSourceUrl: topHit.url,
+  };
+}
+
+export function collectChangedDecisions(
+  decisions: SavedDecision[],
+  catalog: Catalog | null
+): ChangedDecisionItem[] {
+  if (!catalog) return [];
+  const entriesBySnapshot = new Map(catalog.entries.map((e) => [e.scope.snapshot, e]));
+  const latestReadyByMajor = new Map<Major, string>();
+  for (const entry of catalog.entries) {
+    if (entry.state === "ready" && !latestReadyByMajor.has(entry.scope.major)) {
+      latestReadyByMajor.set(entry.scope.major, entry.scope.snapshot);
+    }
+  }
+
+  const out: ChangedDecisionItem[] = [];
+  for (const decision of decisions) {
+    for (const cap of decision.captures) {
+      const capEntry = entriesBySnapshot.get(cap.snapshot);
+      if (capEntry?.state === "retired") {
+        const replacement = latestReadyByMajor.get(cap.major) ?? cap.snapshot;
+        out.push({
+          decision,
+          major: cap.major,
+          priorSnapshot: cap.snapshot,
+          reason: "retired_snapshot",
+          currentSnapshot: replacement,
+        });
+        break;
+      }
+      const ready = latestReadyByMajor.get(cap.major);
+      if (ready && ready !== cap.snapshot) {
+        out.push({
+          decision,
+          major: cap.major,
+          priorSnapshot: cap.snapshot,
+          reason: "newer_snapshot",
+          currentSnapshot: ready,
+        });
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+const CHECKLIST_PRIORITY: Record<ReviewMachineLabel, number> = {
+  failed: 0,
+  contradictory: 1,
+  missing: 2,
+  pending: 3,
+  matching: 4,
+};
+
+export function buildPublicUpgradeChecklistLocal(run: ReviewRunRecord): string {
+  const ordered = [...run.rows].sort((a, b) => {
+    const openDiff = Number(a.human_status !== "open") - Number(b.human_status !== "open");
+    if (openDiff !== 0) return openDiff;
+    const prioDiff = CHECKLIST_PRIORITY[a.machine_label] - CHECKLIST_PRIORITY[b.machine_label];
+    if (prioDiff !== 0) return prioDiff;
+    return a.ord - b.ord;
+  });
+
+  const needReview = ordered.filter(
+    (r) => r.machine_label === "contradictory" || r.machine_label === "missing"
+  ).length;
+  const failed = ordered.filter((r) => r.machine_label === "failed").length;
+
+  const lines = [
+    `## Upgrade checklist: PostgreSQL ${run.target_major} (${run.target_snapshot})`,
+    "",
+    `Status: ${needReview} need review · ${failed} lookup failed`,
+  ];
+
+  for (const row of ordered) {
+    if (row.new_source_url && !isValidPgDocUrl(row.new_source_url)) {
+      throw new Error("Blocked disallowed checklist source URL.");
+    }
+    const evidenceLine = row.error_message
+      ? `Lookup error: ${row.error_message}`
+      : row.new_finding && row.new_source_url
+      ? `${row.new_finding} — ${row.new_source_url}`
+      : `Prior PostgreSQL ${row.prior_major} (${row.prior_snapshot}): ${row.prior_finding}`;
+    lines.push(
+      "",
+      `- [${row.human_status} · ${row.machine_label}] **${row.question}** (${row.prior_major} -> ${run.target_major})`,
+      `  ${evidenceLine}`
+    );
+  }
+  return lines.join("\n");
+}
+
 export interface DeviceStoreClient {
   listProjects(): Promise<ProjectRecord[]>;
   upsertProject(project: ProjectRecord): Promise<void>;
@@ -165,6 +359,17 @@ export interface DeviceStoreClient {
   eraseLocalLibrary(): Promise<void>;
   inspectErrorPaste(rawPaste: string): Promise<SqlstateExtraction>;
   previewPublicHandoff(input: PublicHandoffInput): Promise<string>;
+  createReviewRun(input: CreateReviewRunInput): Promise<ReviewRunRecord>;
+  listReviewRuns(): Promise<ReviewRunRecord[]>;
+  updateReviewRowResult(update: ReviewRowResultUpdate): Promise<void>;
+  setReviewRowHumanStatus(
+    runId: string,
+    decisionId: string,
+    humanStatus: ReviewHumanStatus,
+    updatedAt: string
+  ): Promise<void>;
+  setReviewRunStatus(runId: string, status: ReviewRunStatus, updatedAt: string): Promise<void>;
+  previewUpgradeChecklist(run: ReviewRunRecord): Promise<string>;
 }
 
 export function createMemoryDeviceStore(): DeviceStoreClient {
@@ -188,6 +393,7 @@ export function createMemoryDeviceStore(): DeviceStoreClient {
     { id: "col-incidents", name: "Incidents" },
   ];
   let recents: RecentRecord[] = [];
+  let reviewRuns: ReviewRunRecord[] = [];
 
   return {
     async listProjects() {
@@ -282,12 +488,90 @@ export function createMemoryDeviceStore(): DeviceStoreClient {
       decisions = [];
       collections = [];
       recents = [];
+      reviewRuns = [];
     },
     async inspectErrorPaste(rawPaste) {
       return extractSqlstateCandidatesLocal(rawPaste);
     },
     async previewPublicHandoff(input) {
       return buildPublicHandoffMarkdownLocal(input);
+    },
+    async createReviewRun(input) {
+      if (input.rows.length === 0 || input.rows.length > MAX_REVIEW_BATCH) {
+        throw new Error(`Review batch must contain 1..=${MAX_REVIEW_BATCH} items.`);
+      }
+      const created: ReviewRunRecord = {
+        id: input.id,
+        target_major: input.target_major,
+        target_snapshot: input.target_snapshot,
+        status: "running",
+        created_at: input.created_at,
+        updated_at: input.created_at,
+        rows: input.rows.map((row, ord) => ({
+          ...row,
+          run_id: input.id,
+          ord,
+          machine_label: "pending",
+          human_status: "open",
+          new_snapshot: null,
+          new_finding: null,
+          new_verdict: null,
+          new_source_url: null,
+          error_message: null,
+          updated_at: input.created_at,
+        })),
+      };
+      reviewRuns = [created, ...reviewRuns];
+      return structuredClone(created);
+    },
+    async listReviewRuns() {
+      return structuredClone(reviewRuns);
+    },
+    async updateReviewRowResult(update) {
+      reviewRuns = reviewRuns.map((run) =>
+        run.id !== update.run_id
+          ? run
+          : {
+              ...run,
+              updated_at: update.updated_at,
+              rows: run.rows.map((row) =>
+                row.decision_id !== update.decision_id
+                  ? row
+                  : {
+                      ...row,
+                      machine_label: update.machine_label,
+                      new_snapshot: update.new_snapshot,
+                      new_finding: update.new_finding,
+                      new_verdict: update.new_verdict,
+                      new_source_url: update.new_source_url,
+                      error_message: update.error_message,
+                      updated_at: update.updated_at,
+                    }
+              ),
+            }
+      );
+    },
+    async setReviewRowHumanStatus(runId, decisionId, humanStatus, updatedAt) {
+      reviewRuns = reviewRuns.map((run) =>
+        run.id !== runId
+          ? run
+          : {
+              ...run,
+              rows: run.rows.map((row) =>
+                row.decision_id !== decisionId
+                  ? row
+                  : { ...row, human_status: humanStatus, updated_at: updatedAt }
+              ),
+            }
+      );
+    },
+    async setReviewRunStatus(runId, status, updatedAt) {
+      reviewRuns = reviewRuns.map((run) =>
+        run.id !== runId ? run : { ...run, status, updated_at: updatedAt }
+      );
+    },
+    async previewUpgradeChecklist(run) {
+      return buildPublicUpgradeChecklistLocal(run);
     },
   };
 }
@@ -320,6 +604,14 @@ export function createTauriDeviceStore(): DeviceStoreClient {
     eraseLocalLibrary: () => invoke("erase_local_library"),
     inspectErrorPaste: (rawPaste) => invoke("inspect_error_paste", { rawPaste }),
     previewPublicHandoff: (input) => invoke("preview_public_handoff", { input }),
+    createReviewRun: (input) => invoke("create_review_run", { input }),
+    listReviewRuns: () => invoke("list_review_runs"),
+    updateReviewRowResult: (update) => invoke("update_review_row_result", { update }),
+    setReviewRowHumanStatus: (runId, decisionId, humanStatus, updatedAt) =>
+      invoke("set_review_row_human_status", { runId, decisionId, humanStatus, updatedAt }),
+    setReviewRunStatus: (runId, status, updatedAt) =>
+      invoke("set_review_run_status", { runId, status, updatedAt }),
+    previewUpgradeChecklist: (run) => invoke("preview_upgrade_checklist", { run }),
   };
 }
 

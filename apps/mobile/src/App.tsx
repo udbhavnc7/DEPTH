@@ -26,7 +26,13 @@ import { ScopePill } from "./components/ScopePill";
 import { ScopeSheet } from "./components/ScopeSheet";
 import { SearchComposer } from "./components/SearchComposer";
 import { VersionPair, type CompareSideState } from "./components/VersionPair";
-import { createApiAdapter, resolveScopeFromCatalog } from "./lib/apiAdapter";
+import {
+  createApiAdapter,
+  createTauriApiAdapter,
+  getTauriRuntimeInfo,
+  isTauriRuntime,
+  resolveScopeFromCatalog,
+} from "./lib/apiAdapter";
 import {
   buildPublicHandoffMarkdownLocal,
   createDefaultDeviceStore,
@@ -34,6 +40,7 @@ import {
   type DeviceStoreClient,
   type ProjectRecord,
   type RecentRecord,
+  type ReviewRunRecord,
   type SaveDecisionInput,
   type SavedDecision,
   type StorageUsage,
@@ -98,17 +105,37 @@ interface AppProps {
 }
 
 export function App({ adapter, deviceStore: injectedStore }: AppProps) {
-  const activeAdapter = useMemo<SearchAdapter | null>(() => {
+  const [tauriAdapter, setTauriAdapter] = useState<SearchAdapter | null>(null);
+
+  const syncAdapter = useMemo<SearchAdapter | null>(() => {
     if (adapter) return adapter;
     const configuredOrigin = import.meta.env.VITE_DEPTH_API_ORIGIN as string | undefined;
-    if (configuredOrigin && configuredOrigin.trim().length > 0) {
+    if (configuredOrigin && configuredOrigin.trim().length > 0 && !isTauriRuntime()) {
       return createApiAdapter(configuredOrigin);
     }
-    if (import.meta.env.DEV || import.meta.env.MODE === "test") {
+    if (!isTauriRuntime() && (import.meta.env.DEV || import.meta.env.MODE === "test")) {
       return createFixtureAdapter(30);
     }
     return null;
   }, [adapter]);
+
+  useEffect(() => {
+    if (syncAdapter || !isTauriRuntime()) return;
+    let active = true;
+    void getTauriRuntimeInfo().then((info) => {
+      if (!active || !info) return;
+      if (info.api_origin_configured) {
+        setTauriAdapter(createTauriApiAdapter());
+      } else if (info.fixture_mode_allowed) {
+        setTauriAdapter(createFixtureAdapter(30));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [syncAdapter]);
+
+  const activeAdapter = syncAdapter ?? tauriAdapter;
 
   const storeClient = useMemo(
     () => injectedStore ?? createDefaultDeviceStore(),
@@ -158,6 +185,7 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [decisions, setDecisions] = useState<SavedDecision[]>([]);
   const [collections, setCollections] = useState<CollectionRecord[]>([]);
+  const [reviewRuns, setReviewRuns] = useState<ReviewRunRecord[]>([]);
   const [recents, setRecents] = useState<RecentRecord[]>([]);
   const [storageUsage, setStorageUsage] = useState<StorageUsage | null>(null);
 
@@ -168,17 +196,19 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
   const compareGenRef = useRef<number>(0);
 
   const refreshLocalData = useCallback(async () => {
-    const [projList, decList, colList, recList, usage] = await Promise.all([
+    const [projList, decList, colList, recList, runList, usage] = await Promise.all([
       storeClient.listProjects(),
       storeClient.searchSavedDecisions({}),
       storeClient.listCollections(),
       storeClient.listRecentSearches(),
+      storeClient.listReviewRuns(),
       storeClient.storageUsage(),
     ]);
     setProjects(projList);
     setDecisions(decList);
     setCollections(colList);
     setRecents(recList);
+    setReviewRuns(runList);
     setStorageUsage(usage);
   }, [storeClient]);
 
@@ -214,6 +244,16 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
       compareRightAbortRef.current?.abort();
     };
   }, []);
+
+  const refreshCatalog = useCallback(async () => {
+    if (!activeAdapter) return;
+    try {
+      const nextCatalog = await activeAdapter.getCatalog();
+      setCatalog(nextCatalog);
+    } catch {
+      // Offline / transient metadata failure keeps local inbox usable
+    }
+  }, [activeAdapter]);
 
   const effectiveMajor = temporaryOverride ?? activeMajor;
 
@@ -956,11 +996,13 @@ export function App({ adapter, deviceStore: injectedStore }: AppProps) {
             <LibraryView
               decisions={decisions}
               collections={collections}
+              reviewRuns={reviewRuns}
               catalog={catalog}
               adapter={activeAdapter}
               deviceStore={storeClient}
               scopeForMajor={scopeForMajor}
               onRefresh={refreshLocalData}
+              onRefreshCatalog={refreshCatalog}
               onOpenEvidence={handleOpenSource}
               onOpenHandoff={(md) => setHandoffMarkdown(md)}
             />

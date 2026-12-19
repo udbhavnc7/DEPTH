@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import results16Json from "../../../contracts/examples/results16.json";
@@ -494,5 +494,271 @@ describe("DEPTH R1 acceptance scenarios (T03–T18)", () => {
     // AT-F24: Library shows Newer snapshot available without altering saved excerpt
     await user.click(screen.getByRole("tab", { name: /Library \(1\)/ }));
     expect(await screen.findByTestId("newer-snapshot-badge")).toBeInTheDocument();
+  });
+});
+
+describe("DEPTH R2 upgrade workspace acceptance scenarios (T19: F29–F33)", () => {
+  const sampleHit17 = validateResults(results17Json).hits[0]!;
+  const sampleHit16 = validateResults(results16Json).hits[0]!;
+
+  async function seedDecision(
+    store: ReturnType<typeof createMemoryDeviceStore>,
+    idx: number,
+    opts?: { snapshot?: string; verdict?: "supported" | "unsupported"; question?: string }
+  ) {
+    const id = `dec-r2-${idx}`;
+    await store.saveDecision({
+      id,
+      save_key: `key-r2-${idx}`,
+      project_id: "proj-prod",
+      prior_id: null,
+      title: `Decision ${idx}`,
+      question: opts?.question ?? `Question ${idx}?`,
+      mode: "text",
+      saved_at: `2026-12-18T00:${String(idx).padStart(2, "0")}:00Z`,
+      captures: [
+        {
+          side: 0,
+          major: "16",
+          snapshot: opts?.snapshot ?? "pg16-fixture",
+          captured_at: "2026-12-18T00:00:00Z",
+          finding: opts?.verdict === "supported" ? "Feature supported" : "Feature unsupported",
+          predicate: "merge.returning",
+          verdict: opts?.verdict ?? "unsupported",
+          evidence: [
+            {
+              chunk_id: sampleHit16.chunk_id,
+              heading: sampleHit16.heading,
+              source_url: sampleHit16.url,
+              excerpt: sampleHit16.excerpt,
+              start_byte: sampleHit16.start_byte,
+              end_byte: sampleHit16.end_byte,
+              sha256: sampleHit16.chunk_sha256,
+            },
+          ],
+        },
+      ],
+      collection_ids: [],
+    });
+    await store.updateDecisionNote(id, `PRIVATE_NOTE_R2_${idx}`, "2026-12-18T01:00:00Z");
+  }
+
+  it("AT-F29, AT-F30 & AT-F32: enforces 10-item cap, assigns matching/contradictory/missing/failed labels, and exports open/failed rows first without notes", async () => {
+    resetStore();
+    const user = userEvent.setup();
+    const devStore = createMemoryDeviceStore();
+    const baseCat = validateCatalog(catalogJson);
+
+    for (let i = 1; i <= 11; i += 1) {
+      await seedDecision(devStore, i, {
+        verdict: i === 1 ? "supported" : "unsupported",
+      });
+    }
+
+    const r2Adapter: SearchAdapter = {
+      isFixture: false,
+      async getCatalog() {
+        return baseCat;
+      },
+      async search(query: Query): Promise<Results> {
+        if (query.text === "Question 1?") {
+          return {
+            ...validateResults(results17Json),
+            scope: query.scope,
+            finding: {
+              predicate: "merge.returning",
+              value: "supported",
+              label: "Feature supported",
+              evidence: [sampleHit17.chunk_id],
+            },
+          };
+        }
+        if (query.text === "Question 2?") {
+          return {
+            ...validateResults(results17Json),
+            scope: query.scope,
+            finding: {
+              predicate: "merge.returning",
+              value: "supported",
+              label: "MERGE with RETURNING",
+              evidence: [sampleHit17.chunk_id],
+            },
+          };
+        }
+        if (query.text === "Question 3?") {
+          return {
+            ...validateResults(results17Json),
+            scope: query.scope,
+            outcome: "insufficient",
+            hits: [],
+            finding: null,
+          };
+        }
+        throw new Error("Simulated lookup failure");
+      },
+    };
+
+    render(<App adapter={r2Adapter} deviceStore={devStore} />);
+    await user.click(await screen.findByRole("tab", { name: /Library \(11\)/ }));
+    await user.click(screen.getByRole("tab", { name: /Upgrade Review/ }));
+
+    // Select all 11 rows -> AT-F29 requires narrowing to 10 before confirming
+    const checkboxes = screen.getAllByRole("checkbox");
+    expect(checkboxes).toHaveLength(11);
+    for (const cb of checkboxes) {
+      await user.click(cb);
+    }
+    expect(screen.getByTestId("batch-selection-count")).toHaveTextContent("11 / 10");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /Narrow selection to 10 items before confirming/i
+    );
+    expect(screen.getByRole("button", { name: /Confirm review run \(11\)/ })).toBeDisabled();
+
+    // Uncheck rows 5..11 leaving Decision 1..4 (matching, contradictory, missing, failed)
+    for (let n = 5; n <= 11; n += 1) {
+      await user.click(
+        screen.getByRole("checkbox", { name: new RegExp(`^Decision ${n}\\s+Question ${n}\\?`) })
+      );
+    }
+    const startBtn = screen.getByRole("button", { name: /Confirm review run \(4\)/ });
+    expect(startBtn).toBeEnabled();
+    await user.click(startBtn);
+
+    // AT-F30: Verify each machine label accurately reflects outcome
+    const r1 = await screen.findByTestId("review-row-dec-r2-1");
+    const r2 = await screen.findByTestId("review-row-dec-r2-2");
+    const r3 = await screen.findByTestId("review-row-dec-r2-3");
+    const r4 = await screen.findByTestId("review-row-dec-r2-4");
+    await waitFor(() => {
+      expect(r1).toHaveTextContent("Matching");
+      expect(r2).toHaveTextContent("Contradictory");
+      expect(r3).toHaveTextContent("Missing evidence");
+      expect(r4).toHaveTextContent("Lookup failed");
+    });
+
+    expect(screen.getByTestId("review-status-summary")).toHaveTextContent(
+      "2 need review · 1 lookup failed · 0 pending"
+    );
+
+    // Mark matching (row 1) and contradictory (row 2) as reviewed; leave missing (row 3) and failed (row 4) open
+    await user.click(within(r1).getByRole("button", { name: "Mark reviewed" }));
+    await user.click(within(r2).getByRole("button", { name: "Mark reviewed" }));
+
+    // AT-F32: Export checklist -> open/failed rows appear BEFORE reviewed rows, no private notes/projects
+    await user.click(screen.getByRole("button", { name: "Export checklist" }));
+    const dialog = await screen.findByRole("dialog");
+    const mdText = dialog.textContent ?? "";
+    expect(mdText).toContain("Lookup error: Simulated lookup failure");
+    expect(mdText).not.toContain("PRIVATE_NOTE_R2");
+    expect(mdText).not.toContain("Production");
+    const posFailed = mdText.indexOf("Question 4?");
+    const posMissing = mdText.indexOf("Question 3?");
+    const posContradictory = mdText.indexOf("Question 2?");
+    const posMatching = mdText.indexOf("Question 1?");
+    expect(posFailed).toBeGreaterThan(-1);
+    expect(posFailed).toBeLessThan(posMissing);
+    expect(posMissing).toBeLessThan(posContradictory);
+    expect(posContradictory).toBeLessThan(posMatching);
+  });
+
+  it("AT-F31 & AT-F33: reopened paused run stays idle until manual resume, and Change Inbox refreshes metadata without sending questions", async () => {
+    resetStore();
+    const user = userEvent.setup();
+    const devStore = createMemoryDeviceStore();
+    await seedDecision(devStore, 1, { snapshot: "pg16-old", question: "Question 1?" });
+    await seedDecision(devStore, 2, { snapshot: "pg16-r2", question: "Question 2?" });
+    await seedDecision(devStore, 3, { snapshot: "pg16-old", question: "Question 3?" });
+    await seedDecision(devStore, 4, { snapshot: "pg16-old", question: "Question 4?" });
+
+    const run = await devStore.createReviewRun({
+      id: "run-paused-1",
+      target_major: "17",
+      target_snapshot: "pg17-fixture",
+      created_at: "2026-12-19T00:00:00Z",
+      rows: [1, 2, 3, 4].map((idx) => ({
+        decision_id: `dec-r2-${idx}`,
+        question: `Question ${idx}?`,
+        mode: "text" as const,
+        prior_major: "16" as const,
+        prior_snapshot: "pg16-old",
+        prior_finding: "Unsupported",
+        prior_verdict: "unsupported" as const,
+      })),
+    });
+    await devStore.updateReviewRowResult({
+      run_id: run.id,
+      decision_id: "dec-r2-1",
+      machine_label: "matching",
+      new_snapshot: "pg17-fixture",
+      new_finding: "Consistent",
+      new_verdict: "unsupported",
+      new_source_url: sampleHit17.url,
+      error_message: null,
+      updated_at: "2026-12-19T00:01:00Z",
+    });
+    await devStore.updateReviewRowResult({
+      run_id: run.id,
+      decision_id: "dec-r2-2",
+      machine_label: "contradictory",
+      new_snapshot: "pg17-fixture",
+      new_finding: "Changed",
+      new_verdict: "supported",
+      new_source_url: sampleHit17.url,
+      error_message: null,
+      updated_at: "2026-12-19T00:02:00Z",
+    });
+    await devStore.setReviewRunStatus(run.id, "paused", "2026-12-19T00:02:00Z");
+
+    const catV2 = validateCatalog({
+      ...catalogJson,
+      entries: [
+        {
+          ...catalogJson.entries[0]!,
+          scope: { product: "postgresql", major: "16", snapshot: "pg16-r2" },
+        },
+        catalogJson.entries[1]!,
+      ],
+    });
+
+    const searchSpy = vi.fn(async (query: Query): Promise<Results> => ({
+      ...validateResults(results17Json),
+      scope: query.scope,
+      finding: {
+        predicate: "merge.returning",
+        value: "supported",
+        label: "Supported",
+        evidence: [sampleHit17.chunk_id],
+      },
+    }));
+
+    const inboxAdapter: SearchAdapter = {
+      isFixture: false,
+      async getCatalog() {
+        return catV2;
+      },
+      search: searchSpy,
+    };
+
+    render(<App adapter={inboxAdapter} deviceStore={devStore} />);
+    await user.click(await screen.findByRole("tab", { name: /Library \(4\)/ }));
+
+    // AT-F33: Change Inbox refreshes catalog metadata locally with zero question network calls
+    await user.click(screen.getByRole("tab", { name: /Change Inbox/ }));
+    await user.click(screen.getByRole("button", { name: "Refresh metadata" }));
+    expect(searchSpy).not.toHaveBeenCalled();
+    expect(await screen.findByTestId("inbox-item-dec-r2-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("inbox-item-dec-r2-2")).not.toBeInTheDocument();
+
+    // AT-F31: Reopened paused run preserves 2 completed rows and waits for explicit Resume
+    await user.click(screen.getByRole("tab", { name: /Upgrade Review/ }));
+    expect(searchSpy).not.toHaveBeenCalled();
+    expect(screen.getByTestId("review-row-dec-r2-1")).toHaveTextContent("Matching");
+    expect(screen.getByTestId("review-row-dec-r2-2")).toHaveTextContent("Contradictory");
+    expect(screen.getByTestId("review-row-dec-r2-3")).toHaveTextContent("Pending");
+
+    await user.click(screen.getByRole("button", { name: /Resume remaining \(2\)/ }));
+    await waitFor(() => {
+      expect(searchSpy).toHaveBeenCalledTimes(2);
+    });
   });
 });

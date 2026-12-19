@@ -29,8 +29,98 @@ export class ApiRequestError extends Error {
   }
 }
 
+export interface RuntimeInfo {
+  app_version: string;
+  build_channel: string;
+  fixture_mode_allowed: boolean;
+  api_origin_configured: boolean;
+}
+
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export async function getTauriRuntimeInfo(): Promise<RuntimeInfo | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<RuntimeInfo>("runtime_info");
+  } catch {
+    return null;
+  }
+}
+
+function parseTauriInvokeError(err: unknown): never {
+  const rawMsg = err instanceof Error ? err.message : String(err);
+  const match = /^DEPTH_API_ERROR:(\d+):([\s\S]+)$/.exec(rawMsg);
+  if (match) {
+    const status = Number(match[1]);
+    try {
+      const apiErr = validateApiError(JSON.parse(match[2]!));
+      throw new ApiRequestError(apiErr.message, status, apiErr);
+    } catch (inner) {
+      if (inner instanceof ApiRequestError) throw inner;
+    }
+  }
+  throw err instanceof Error ? err : new Error(rawMsg);
+}
+
+async function invokeWithAbort<T>(
+  cmd: string,
+  args?: Record<string, unknown>,
+  signal?: AbortSignal
+): Promise<T> {
+  if (signal?.aborted) {
+    throw new DOMException("The operation was aborted.", "AbortError");
+  }
+  try {
+    const result = await invoke<T>(cmd, args);
+    if (signal?.aborted) {
+      throw new DOMException("The operation was aborted.", "AbortError");
+    }
+    return result;
+  } catch (err) {
+    if (signal?.aborted) {
+      throw new DOMException("The operation was aborted.", "AbortError");
+    }
+    return parseTauriInvokeError(err);
+  }
+}
+
+export function createTauriApiAdapter(): SearchAdapter {
+  return {
+    isFixture: false,
+
+    async getCatalog(signal?: AbortSignal): Promise<Catalog> {
+      const raw = await invokeWithAbort<unknown>("fetch_corpora", undefined, signal);
+      return validateCatalog(raw);
+    },
+
+    async search(query: Query, signal?: AbortSignal): Promise<Results> {
+      const validQuery = validateQuery(query);
+      const raw = await invokeWithAbort<unknown>("search_passages", { query: validQuery }, signal);
+      const validated = validateResults(raw);
+      if (
+        validated.scope.major !== validQuery.scope.major ||
+        validated.scope.snapshot !== validQuery.scope.snapshot
+      ) {
+        throw new Error("Scope mismatch in server response.");
+      }
+      return validated;
+    },
+
+    async ask(query: Query, signal?: AbortSignal): Promise<Answer> {
+      const validQuery = validateQuery(query);
+      const raw = await invokeWithAbort<unknown>("ask_explanation", { query: validQuery }, signal);
+      const validated = validateAnswer(raw);
+      if (
+        validated.results.scope.major !== validQuery.scope.major ||
+        validated.results.scope.snapshot !== validQuery.scope.snapshot
+      ) {
+        throw new Error("Scope mismatch in explanation response.");
+      }
+      return validated;
+    },
+  };
 }
 
 export function isAllowedApiOrigin(origin: string, isDev: boolean): boolean {
