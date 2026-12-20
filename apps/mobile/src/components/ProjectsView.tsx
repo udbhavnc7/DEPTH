@@ -134,8 +134,8 @@ export function ProjectsView({
   };
 
   return (
-    <section aria-label="Projects and settings" className="space-y-4">
-      <div className="depth-card depth-card-accent space-y-3 p-4">
+    <section aria-label="Projects and settings" className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
+      <div className="depth-card depth-card-accent min-w-0 space-y-3 overflow-hidden p-4">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-[1.375rem] font-semibold text-[var(--depth-ink)]">
             Project profiles
@@ -180,7 +180,7 @@ export function ProjectsView({
           })}
         </ul>
 
-        <div className="flex flex-col gap-2 pt-1 sm:flex-row">
+        <div className="flex flex-col gap-2 pt-1">
           <input
             type="text"
             value={newName}
@@ -188,41 +188,43 @@ export function ProjectsView({
             placeholder="New profile (e.g. Analytics)"
             maxLength={80}
             aria-label="New project name"
-            className="min-h-12 flex-1 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-canvas)] px-3 text-sm text-[var(--depth-ink)]"
+            className="min-h-12 w-full min-w-0 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-canvas)] px-3 text-sm text-[var(--depth-ink)]"
           />
-          <select
-            aria-label="New project PostgreSQL version"
-            value={newMajor}
-            onChange={(e) => setNewMajor(e.target.value as Major)}
-            className="min-h-12 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-canvas)] px-3 text-sm text-[var(--depth-ink)]"
-          >
-            <option value="16">PostgreSQL 16</option>
-            <option value="17">PostgreSQL 17</option>
-          </select>
-          <button
-            type="button"
-            onClick={() => void handleAddProject()}
-            className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-[var(--depth-action-fill)] px-4 text-sm font-semibold text-[var(--depth-action-ink)]"
-          >
-            <FolderPlus className="h-4 w-4" aria-hidden="true" />
-            <span>Add profile</span>
-          </button>
+          <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2">
+            <select
+              aria-label="New project PostgreSQL version"
+              value={newMajor}
+              onChange={(e) => setNewMajor(e.target.value as Major)}
+              className="min-h-12 w-full min-w-0 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-canvas)] px-3 text-sm text-[var(--depth-ink)]"
+            >
+              <option value="16">PostgreSQL 16</option>
+              <option value="17">PostgreSQL 17</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => void handleAddProject()}
+              className="depth-press inline-flex min-h-12 w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--depth-action-fill)] px-4 text-sm font-semibold whitespace-nowrap text-[var(--depth-action-ink)]"
+            >
+              <FolderPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Add profile</span>
+            </button>
+          </div>
         </div>
 
         {targetProject && (
-          <div className="space-y-2.5 border-t border-[var(--depth-line)] pt-3">
+          <div className="min-w-0 space-y-2.5 border-t border-[var(--depth-line)] pt-3">
             <div className="flex items-center gap-2">
-              <Layers className="h-4 w-4 text-[var(--depth-source)]" aria-hidden="true" />
-              <h3 className="text-sm font-semibold text-[var(--depth-ink)]">
+              <Layers className="h-4 w-4 shrink-0 text-[var(--depth-source)]" aria-hidden="true" />
+              <h3 className="truncate text-sm font-semibold text-[var(--depth-ink)]">
                 Multi-product profile for {targetProject.name}
               </h3>
             </div>
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="grid grid-cols-1 gap-2 min-w-0 2xl:grid-cols-2">
               <select
                 aria-label="Project product technology"
                 value={selectedProduct}
                 onChange={(e) => void handleSwitchProduct(e.target.value)}
-                className="min-h-12 flex-1 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-canvas)] px-3 text-sm text-[var(--depth-ink)]"
+                className="min-h-12 w-full min-w-0 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-canvas)] px-3 text-sm text-[var(--depth-ink)]"
               >
                 {gates.map((g) => (
                   <option
@@ -240,7 +242,7 @@ export function ProjectsView({
                 aria-label="Allowed versions for selected product"
                 value={selectedVersion}
                 onChange={(e) => void handleSelectProductVersion(e.target.value)}
-                className="min-h-12 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-canvas)] px-3 text-sm text-[var(--depth-ink)]"
+                className="min-h-12 w-full min-w-0 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-canvas)] px-3 text-sm text-[var(--depth-ink)]"
               >
                 {allowedVersions.map((ver) => (
                   <option key={ver} value={ver}>
@@ -281,9 +283,9 @@ export function ProjectsView({
       />
 
       {/* Privacy & History */}
-      <div className="depth-card space-y-3 p-4">
+      <div className="depth-card min-w-0 space-y-3 overflow-hidden p-4">
         <div className="flex items-center gap-2">
-          <Shield className="h-5 w-5 text-[var(--depth-supported)]" aria-hidden="true" />
+          <Shield className="h-5 w-5 shrink-0 text-[var(--depth-supported)]" aria-hidden="true" />
           <h2 className="text-lg font-semibold text-[var(--depth-ink)]">Privacy &amp; history</h2>
         </div>
 
@@ -334,9 +336,9 @@ export function ProjectsView({
       </div>
 
       {/* Storage & Erasure (F25) */}
-      <div className="depth-card space-y-3 p-4">
+      <div className="depth-card min-w-0 space-y-3 overflow-hidden p-4">
         <div className="flex items-center gap-2">
-          <HardDrive className="h-5 w-5 text-[var(--depth-source)]" aria-hidden="true" />
+          <HardDrive className="h-5 w-5 shrink-0 text-[var(--depth-source)]" aria-hidden="true" />
           <h2 className="text-lg font-semibold text-[var(--depth-ink)]">Local storage</h2>
         </div>
 

@@ -11,16 +11,22 @@ import {
   FlaskConical,
   FolderKanban,
   GitCompareArrows,
+  Moon,
   Search,
   Sparkles,
+  Sun,
+  Terminal,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CatalogSheet } from "./components/CatalogSheet";
+import { CommandPalette, type PaletteCommand } from "./components/CommandPalette";
 import { DepthMark } from "./components/DepthMark";
 import { EditorCompanionModal } from "./components/EditorCompanionModal";
 import { ErrorInspector } from "./components/ErrorInspector";
 import { ExplanationPanel } from "./components/ExplanationPanel";
 import { HandoffPreview } from "./components/HandoffPreview";
+import { LayerInspector } from "./components/LayerInspector";
+import { LayerStackHero } from "./components/LayerStackHero";
 import { LibraryView } from "./components/LibraryView";
 import { PassageSheet } from "./components/PassageSheet";
 import { ProjectsView } from "./components/ProjectsView";
@@ -190,6 +196,7 @@ export function App({ adapter, deviceStore: injectedStore, teamClient: injectedT
   const [catalogSheetOpen, setCatalogSheetOpen] = useState(false);
   const [errorInspectorOpen, setErrorInspectorOpen] = useState(false);
   const [editorCompanionOpen, setEditorCompanionOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [pendingConflict, setPendingConflict] = useState<Exclude<
     ConflictCheck,
     { kind: "none" }
@@ -716,63 +723,337 @@ export function App({ adapter, deviceStore: injectedStore, teamClient: injectedT
   const otherMajor: Major | null =
     effectiveMajor === "16" ? "17" : effectiveMajor === "17" ? "16" : null;
 
+  const activeSnapshotLabel = effectiveMajor
+    ? scopeForMajor(effectiveMajor).snapshot
+    : "unselected";
+
+  const lastResultsForInspector: Results | null =
+    viewState.status === "results" || viewState.status === "insufficient"
+      ? viewState.results
+      : compareSession?.left.status === "ready"
+      ? compareSession.left.results
+      : null;
+
+  // Global desktop keyboard layer shortcuts: Ctrl/Cmd+K palette, '/' focuses search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditing =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((open) => !open);
+        return;
+      }
+      if (!isEditing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === "/") {
+        e.preventDefault();
+        setActiveTab("search");
+        requestAnimationFrame(() => {
+          document.getElementById("depth-question-input")?.focus();
+        });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [setActiveTab]);
+
+  const paletteCommands: PaletteCommand[] = useMemo(
+    () => [
+      {
+        id: "go-search",
+        label: "Go to Search workbench",
+        group: "Navigate",
+        shortcut: "/",
+        keywords: ["home", "query"],
+        action: () => setActiveTab("search"),
+      },
+      {
+        id: "go-library",
+        label: `Open Offline Library (${decisions.length})`,
+        group: "Navigate",
+        keywords: ["saved", "decisions", "packs", "team"],
+        action: () => setActiveTab("library"),
+      },
+      {
+        id: "go-projects",
+        label: "Open Projects & Settings",
+        group: "Navigate",
+        keywords: ["profiles", "manifest", "storage"],
+        action: () => setActiveTab("projects"),
+      },
+      {
+        id: "scope-16",
+        label: "Switch active release to PostgreSQL 16",
+        group: "Scope Layer",
+        keywords: ["pg16", "version"],
+        action: () => handleSelectMajor("16"),
+      },
+      {
+        id: "scope-17",
+        label: "Switch active release to PostgreSQL 17",
+        group: "Scope Layer",
+        keywords: ["pg17", "version"],
+        action: () => handleSelectMajor("17"),
+      },
+      {
+        id: "tool-error",
+        label: "Inspect error locally (SQLSTATE)",
+        group: "Tools",
+        keywords: ["log", "paste", "23505"],
+        action: () => setErrorInspectorOpen(true),
+      },
+      {
+        id: "tool-editor",
+        label: "Editor companion minimal lookup",
+        group: "Tools",
+        keywords: ["token", "ide", "preview"],
+        action: () => setEditorCompanionOpen(true),
+      },
+      {
+        id: "tool-catalog",
+        label: "Inspect catalog snapshots & gates",
+        group: "Tools",
+        keywords: ["manifest", "sha256", "sqlite", "mysql"],
+        action: () => setCatalogSheetOpen(true),
+      },
+      {
+        id: "toggle-private",
+        label: privateSession ? "Disable Private Session" : "Enable Private Session",
+        group: "Session",
+        keywords: ["history", "incognito"],
+        action: () => setPrivateSession(!privateSession),
+      },
+      {
+        id: "toggle-theme",
+        label: theme === "light" ? "Switch to Dark Mode" : "Switch to Light Mode",
+        group: "Session",
+        keywords: ["appearance", "contrast"],
+        action: () => setTheme(theme === "light" ? "dark" : "light"),
+      },
+    ],
+    [
+      decisions.length,
+      handleSelectMajor,
+      privateSession,
+      setActiveTab,
+      setPrivateSession,
+      setTheme,
+      theme,
+    ]
+  );
+
   return (
-    <div className="depth-canvas-bg min-h-dvh text-[var(--depth-ink)]">
-      <div className="depth-gutters depth-safe-top mx-auto flex min-h-dvh max-w-3xl flex-col gap-4 pb-28">
-        <header className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="flex items-center gap-2.5">
-            <DepthMark className="h-7 w-7 shrink-0" />
-            <div className="flex flex-col leading-none">
-              <span className="text-[1.0625rem] font-bold tracking-[0.06em] text-[var(--depth-ink)]">
-                DEPTH
-              </span>
-              <span className="mt-0.5 text-[0.7rem] font-medium tracking-wide text-[var(--depth-secondary)]">
-                Release-pinned manual proof
-              </span>
+    <div className="depth-canvas-bg flex min-h-dvh flex-col text-[var(--depth-ink)] lg:h-dvh lg:overflow-hidden">
+      {/* Top layer breadcrumb bar (compact 48px IDE chrome on desktop) */}
+      <header className="depth-safe-top sticky top-0 z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--depth-line)] bg-[var(--depth-chrome)]/95 px-4 py-2 backdrop-blur-md lg:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <DepthMark className="h-6 w-6 shrink-0" />
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[0.95rem] font-bold tracking-[0.07em] text-[var(--depth-ink)]">
+              DEPTH
+            </span>
+            <span className="hidden font-mono text-[0.72rem] text-[var(--depth-muted)] sm:inline">
+              /
+            </span>
+            <span className="hidden truncate font-mono text-[0.72rem] text-[var(--depth-secondary)] sm:inline">
+              postgresql / {effectiveMajor ?? "—"} /{" "}
+              <span className="text-[var(--depth-source)]">{activeSnapshotLabel}</span>
+            </span>
+            <span className="text-[0.7rem] font-medium text-[var(--depth-secondary)] sm:hidden">
+              Manual proof
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {activeAdapter?.isFixture && (
+            <span
+              data-testid="fixture-badge"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--depth-review)]/50 bg-[var(--depth-review)]/12 px-2 py-1 font-mono text-[0.68rem] font-semibold tracking-wider text-[var(--depth-review)]"
+            >
+              <FlaskConical className="h-3 w-3" aria-hidden="true" />
+              <span>FIXTURE</span>
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Open command palette"
+            className="depth-press hidden min-h-9 items-center gap-2 rounded-lg border border-[var(--depth-line)] bg-[var(--depth-surface)] px-2.5 text-xs font-medium text-[var(--depth-secondary)] hover:border-[var(--depth-action)]/60 hover:text-[var(--depth-ink)] lg:inline-flex"
+          >
+            <Terminal className="h-3.5 w-3.5 text-[var(--depth-source)]" aria-hidden="true" />
+            <span>Commands</span>
+            <kbd className="depth-kbd">Ctrl+K</kbd>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+            aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}
+            className="depth-press hidden min-h-9 min-w-9 items-center justify-center rounded-lg border border-[var(--depth-line)] bg-[var(--depth-surface)] text-[var(--depth-secondary)] hover:border-[var(--depth-line-strong)] hover:text-[var(--depth-ink)] lg:inline-flex"
+          >
+            {theme === "light" ? (
+              <Moon className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Sun className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={privateSession}
+            onClick={() => setPrivateSession(!privateSession)}
+            className={`depth-press inline-flex min-h-12 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold lg:min-h-9 lg:rounded-lg ${
+              privateSession
+                ? "border-[var(--depth-source)] bg-[var(--depth-source)]/15 text-[var(--depth-source)]"
+                : "border-[var(--depth-line)] bg-[var(--depth-surface)] text-[var(--depth-secondary)] hover:border-[var(--depth-line-strong)] hover:text-[var(--depth-ink)]"
+            }`}
+          >
+            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{privateSession ? "Private on" : "Private"}</span>
+          </button>
+        </div>
+      </header>
+
+      <div role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </div>
+
+      {/* Multi-pane workbench shell: mobile column (<lg) -> 2/3-pane repo IDE (>=lg / >=xl) */}
+      <div className="flex flex-1 min-h-0 flex-col lg:flex-row">
+        {/* Single semantic nav: fixed frosted bottom bar on <lg, docked left repo rail on >=lg */}
+        <nav
+          aria-label="Primary navigation"
+          className="depth-safe-bottom depth-scroll fixed inset-x-0 bottom-0 z-30 border-t border-[var(--depth-line)] bg-[var(--depth-chrome)]/95 backdrop-blur-md lg:static lg:z-auto lg:flex lg:w-[232px] lg:shrink-0 lg:flex-col lg:justify-between lg:overflow-y-auto lg:border-t-0 lg:border-r lg:bg-[var(--depth-rail)] lg:p-3 lg:backdrop-blur-none"
+        >
+          <div className="lg:space-y-5">
+            <p className="hidden px-2.5 font-mono text-[0.65rem] font-semibold tracking-wider text-[var(--depth-muted)] uppercase lg:block">
+              Workspace
+            </p>
+            <div
+              role="tablist"
+              aria-label="Main sections"
+              className="mx-auto grid max-w-3xl grid-cols-3 lg:mx-0 lg:flex lg:flex-col lg:gap-1"
+            >
+              {(
+                [
+                  { id: "search" as const, label: "Search", Icon: Search, keyHint: "/" },
+                  {
+                    id: "library" as const,
+                    label: `Library (${decisions.length})`,
+                    Icon: Bookmark,
+                    keyHint: "",
+                  },
+                  { id: "projects" as const, label: "Projects", Icon: FolderKanban, keyHint: "" },
+                ] as const
+              ).map(({ id, label, Icon, keyHint }) => {
+                const active = activeTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setActiveTab(id)}
+                    className={`depth-press relative flex min-h-15 flex-col items-center justify-center gap-1 px-2 text-xs font-semibold lg:min-h-10 lg:flex-row lg:justify-between lg:rounded-lg lg:px-2.5 lg:text-[0.8125rem] ${
+                      active
+                        ? "text-[var(--depth-action)] lg:bg-[var(--depth-action-fill)]/18 lg:text-[var(--depth-ink)] lg:ring-1 lg:ring-[var(--depth-action)]/40"
+                        : "text-[var(--depth-secondary)] hover:text-[var(--depth-ink)] lg:hover:bg-[var(--depth-surface-elevated)]"
+                    }`}
+                  >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-0 h-0.5 w-10 rounded-full bg-[var(--depth-action)] lg:top-1.5 lg:bottom-1.5 lg:left-0 lg:h-auto lg:w-0.5"
+                      />
+                    )}
+                    <span className="flex flex-col items-center gap-1 lg:flex-row lg:gap-2.5">
+                      <span
+                        className={`flex h-7 w-12 items-center justify-center rounded-full lg:h-auto lg:w-auto lg:rounded-none ${
+                          active ? "bg-[var(--depth-action)]/14 lg:bg-transparent" : ""
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <span>{label}</span>
+                    </span>
+                    {keyHint && (
+                      <kbd className="depth-kbd hidden lg:inline-flex">{keyHint}</kbd>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Desktop-only repository quick summary inside left rail (non-duplicate labels) */}
+            <div className="hidden space-y-2 border-t border-[var(--depth-line)] pt-4 lg:block">
+              <p className="px-2.5 font-mono text-[0.65rem] font-semibold tracking-wider text-[var(--depth-muted)] uppercase">
+                Repo Status
+              </p>
+              <dl className="space-y-1.5 px-2.5 font-mono text-[0.72rem]">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-[var(--depth-muted)]">Active</dt>
+                  <dd className="text-[var(--depth-source)] font-semibold">
+                    {effectiveMajor ? `PG ${effectiveMajor}` : "none"}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-[var(--depth-muted)]">Profile</dt>
+                  <dd className="truncate text-[var(--depth-secondary)]">
+                    {profileName ?? "quick"}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-[var(--depth-muted)]">Saved</dt>
+                  <dd className="text-[var(--depth-ink)]">{decisions.length}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-[var(--depth-muted)]">Packs</dt>
+                  <dd className="text-[var(--depth-ink)]">{installedPacks.length}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-[var(--depth-muted)]">Reviews</dt>
+                  <dd className="text-[var(--depth-ink)]">{reviewRuns.length}</dd>
+                </div>
+              </dl>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {activeAdapter?.isFixture && (
-              <span
-                data-testid="fixture-badge"
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--depth-review)]/50 bg-[var(--depth-review)]/12 px-2.5 py-1 font-mono text-[0.7rem] font-semibold tracking-wider text-[var(--depth-review)]"
-              >
-                <FlaskConical className="h-3 w-3" aria-hidden="true" />
-                <span>FIXTURE</span>
-              </span>
-            )}
-
-            <button
-              type="button"
-              aria-pressed={privateSession}
-              onClick={() => setPrivateSession(!privateSession)}
-              className={`depth-press inline-flex min-h-12 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold ${
-                privateSession
-                  ? "border-[var(--depth-source)] bg-[var(--depth-source)]/15 text-[var(--depth-source)]"
-                  : "border-[var(--depth-line)] bg-[var(--depth-surface)] text-[var(--depth-secondary)] hover:border-[var(--depth-line-strong)] hover:text-[var(--depth-ink)]"
-              }`}
-            >
-              <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{privateSession ? "Private on" : "Private"}</span>
-            </button>
+          <div className="hidden space-y-2 border-t border-[var(--depth-line)] pt-3 lg:block">
+            <div className="flex items-center justify-between px-2 font-mono text-[0.68rem] text-[var(--depth-muted)]">
+              <span>Command palette</span>
+              <kbd className="depth-kbd">Ctrl+K</kbd>
+            </div>
+            <div className="flex items-center justify-between px-2 font-mono text-[0.68rem] text-[var(--depth-muted)]">
+              <span>Focus query</span>
+              <kbd className="depth-kbd">/</kbd>
+            </div>
           </div>
-        </header>
+        </nav>
 
-        <div role="status" aria-live="polite" className="sr-only">
-          {announcement}
-        </div>
+        {/* Center primary workbench pane */}
+        <div className="depth-scroll depth-gutters flex-1 pt-4 pb-28 lg:min-h-0 lg:overflow-y-auto lg:px-7 lg:py-6 lg:pb-10">
+          <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 lg:max-w-none">
 
         {activeTab === "search" && (
           <>
-            <div className="space-y-3 pt-1">
-              <div className="flex flex-wrap items-end justify-between gap-2">
+            <div className="flex flex-col gap-3 pt-1 lg:flex-row lg:items-end lg:justify-between">
+              <div>
+                <p className="hidden font-mono text-[0.7rem] font-semibold tracking-wider text-[var(--depth-muted)] uppercase lg:block">
+                  Release-Pinned Verification Workbench
+                </p>
                 <h1 className="text-[1.875rem] leading-[2.2rem] font-semibold tracking-[-0.025em] text-[var(--depth-ink)]">
                   Search the right release.
                 </h1>
               </div>
 
-              <div className="flex flex-wrap gap-1.5 min-[360px]:grid min-[360px]:grid-cols-3" aria-label="Quick tools">
+              <div className="flex flex-wrap gap-1.5 min-[360px]:grid min-[360px]:grid-cols-3 lg:flex lg:shrink-0" aria-label="Quick tools">
                 <button
                   type="button"
                   onClick={() => setErrorInspectorOpen(true)}
@@ -868,8 +1149,16 @@ export function App({ adapter, deviceStore: injectedStore, teamClient: injectedT
                 <>
                   {viewState.status === "idle" && (
                     <div className="space-y-3">
-                      <div className="depth-card depth-card-accent p-4">
-                        <p className="text-[0.9375rem] leading-[1.45rem] text-[var(--depth-secondary)]">
+                      <LayerStackHero
+                        effectiveMajor={effectiveMajor}
+                        snapshotId={effectiveMajor ? activeSnapshotLabel : null}
+                        decisionCount={decisions.length}
+                        installedPacksCount={installedPacks.length}
+                        isFixture={Boolean(activeAdapter?.isFixture)}
+                      />
+
+                      <div className="depth-card px-4 py-3">
+                        <p className="text-[0.875rem] leading-[1.35rem] text-[var(--depth-secondary)]">
                           {effectiveMajor
                             ? `Ready to search PostgreSQL ${effectiveMajor}. Exact manual passages load before any optional summary.`
                             : "Pick PostgreSQL 16 or 17 above to begin. No account required."}
@@ -947,11 +1236,11 @@ export function App({ adapter, deviceStore: injectedStore, teamClient: injectedT
 
                   {viewState.status === "results" && (
                     <div className="space-y-3">
-                      <div className="depth-card space-y-2.5 p-3 text-[0.8125rem] text-[var(--depth-secondary)]">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="inline-block h-2 w-2 rounded-full bg-[var(--depth-source)]" aria-hidden="true" />
-                            <span className="font-mono text-[0.75rem] font-semibold text-[var(--depth-ink)]">
+                      <div className="depth-card flex flex-col gap-2.5 p-3 text-[0.8125rem] text-[var(--depth-secondary)] lg:flex-row lg:items-center lg:justify-between">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-[var(--depth-source)]" aria-hidden="true" />
+                            <span className="truncate font-mono text-[0.75rem] font-semibold text-[var(--depth-ink)]">
                               PostgreSQL {viewState.results.scope.major} ·{" "}
                               {viewState.results.scope.snapshot}
                             </span>
@@ -962,13 +1251,13 @@ export function App({ adapter, deviceStore: injectedStore, teamClient: injectedT
                             </span>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                           {activeAdapter?.ask && (
                             <button
                               type="button"
                               onClick={() => void handleExplain()}
                               disabled={explainLoading}
-                              className="depth-press inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-[var(--depth-action)]/50 bg-[var(--depth-action)]/10 px-3 text-xs font-semibold whitespace-nowrap text-[var(--depth-action)] hover:bg-[var(--depth-action)]/18 disabled:opacity-50"
+                              className="depth-press inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-[var(--depth-action)]/50 bg-[var(--depth-action)]/10 px-3 text-xs font-semibold whitespace-nowrap text-[var(--depth-action)] hover:bg-[var(--depth-action)]/18 disabled:opacity-50 lg:min-h-9 lg:rounded-lg"
                             >
                               <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                               <span>Explain</span>
@@ -978,7 +1267,7 @@ export function App({ adapter, deviceStore: injectedStore, teamClient: injectedT
                             <button
                               type="button"
                               onClick={() => handleStartCompare(viewState.question)}
-                              className="depth-press inline-flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface-elevated)] px-3 text-xs font-semibold whitespace-nowrap text-[var(--depth-action)] hover:border-[var(--depth-action)]/60"
+                              className="depth-press inline-flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface-elevated)] px-3 text-xs font-semibold whitespace-nowrap text-[var(--depth-action)] hover:border-[var(--depth-action)]/60 lg:min-h-9 lg:flex-none lg:rounded-lg"
                             >
                               <GitCompareArrows className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                               <span>Compare with {otherMajor}</span>
@@ -997,7 +1286,7 @@ export function App({ adapter, deviceStore: injectedStore, teamClient: injectedT
                                 sides: [viewState.results],
                               })
                             }
-                            className="depth-press inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-[var(--depth-action-fill)] px-3.5 text-xs font-semibold whitespace-nowrap text-[var(--depth-action-ink)] hover:bg-[var(--depth-action-fill-hover)]"
+                            className="depth-press inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-[var(--depth-action-fill)] px-3.5 text-xs font-semibold whitespace-nowrap text-[var(--depth-action-ink)] hover:bg-[var(--depth-action-fill-hover)] lg:min-h-9 lg:rounded-lg"
                           >
                             <BookmarkPlus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                             <span>Save</span>
@@ -1156,58 +1445,64 @@ export function App({ adapter, deviceStore: injectedStore, teamClient: injectedT
             />
           </>
         )}
+          </div>
+        </div>
+
+        <LayerInspector
+          effectiveMajor={effectiveMajor}
+          catalog={catalog}
+          lastResults={lastResultsForInspector}
+          isBusy={viewState.status === "loading"}
+          isFixture={Boolean(activeAdapter?.isFixture)}
+          privateSession={privateSession}
+          decisionCount={decisions.length}
+          reviewRunCount={reviewRuns.length}
+          installedPacksCount={installedPacks.length}
+          storageUsage={storageUsage}
+          onOpenCatalog={() => setCatalogSheetOpen(true)}
+        />
       </div>
 
-      {/* Three permanent tabs (design/UI_UX.md) */}
-      <nav
-        aria-label="Primary navigation"
-        className="depth-safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-[var(--depth-line)] bg-[var(--depth-surface)]/92 backdrop-blur-md"
-      >
-        <div role="tablist" aria-label="Main sections" className="mx-auto grid max-w-3xl grid-cols-3">
-          {(
-            [
-              { id: "search" as const, label: "Search", Icon: Search },
-              {
-                id: "library" as const,
-                label: `Library (${decisions.length})`,
-                Icon: Bookmark,
-              },
-              { id: "projects" as const, label: "Projects", Icon: FolderKanban },
-            ] as const
-          ).map(({ id, label, Icon }) => {
-            const active = activeTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setActiveTab(id)}
-                className={`depth-press relative flex min-h-15 flex-col items-center justify-center gap-1 px-2 text-xs font-semibold ${
-                  active
-                    ? "text-[var(--depth-action)]"
-                    : "text-[var(--depth-secondary)] hover:text-[var(--depth-ink)]"
-                }`}
-              >
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-0 h-0.5 w-10 rounded-full bg-[var(--depth-action)]"
-                  />
-                )}
-                <span
-                  className={`flex h-7 w-12 items-center justify-center rounded-full ${
-                    active ? "bg-[var(--depth-action)]/14" : ""
-                  }`}
-                >
-                  <Icon className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <span>{label}</span>
-              </button>
-            );
-          })}
+      {/* Desktop bottom IDE status bar */}
+      <footer className="hidden h-7 shrink-0 items-center justify-between border-t border-[var(--depth-line)] bg-[var(--depth-chrome)] px-4 font-mono text-[0.68rem] text-[var(--depth-muted)] lg:flex">
+        <div className="flex items-center gap-4">
+          <span className="inline-flex items-center gap-1.5 text-[var(--depth-secondary)]">
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full ${
+                viewState.status === "loading"
+                  ? "bg-[var(--depth-review)]"
+                  : activeAdapter?.isFixture
+                  ? "bg-[var(--depth-review)]"
+                  : "bg-[var(--depth-supported)]"
+              }`}
+            />
+            <span>
+              {viewState.status === "loading"
+                ? "SEARCHING"
+                : activeAdapter?.isFixture
+                ? "FIXTURE"
+                : "READY"}
+            </span>
+          </span>
+          <span>{activeSnapshotLabel}</span>
+          <span>rrf-v1 (k=60)</span>
+          <span>zero-exec</span>
+          <span>local-only</span>
         </div>
-      </nav>
+        <div className="flex items-center gap-4">
+          <span>Ctrl+K commands</span>
+          <span>/ search</span>
+          <span>esc dismiss</span>
+        </div>
+      </footer>
+
+      {paletteOpen && (
+        <CommandPalette
+          commands={paletteCommands}
+          onClose={() => setPaletteOpen(false)}
+        />
+      )}
 
       {scopeSheetOpen && (
         <ScopeSheet

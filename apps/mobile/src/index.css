@@ -3,58 +3,66 @@
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --depth-canvas: #09090b;
-  --depth-surface: #131319;
-  --depth-surface-elevated: #1b1b24;
-  --depth-excerpt-bg: #0e0e14;
-  --depth-ink: #fafafa;
-  --depth-secondary: #b9bac8;
-  --depth-line: #2d2d3a;
-  --depth-line-strong: #434357;
+  --depth-canvas: #07070a;
+  --depth-chrome: #0b0b10;
+  --depth-rail: #0e0e14;
+  --depth-surface: #12121a;
+  --depth-surface-elevated: #191924;
+  --depth-pane-header: #0f0f17;
+  --depth-excerpt-bg: #0b0b11;
+  --depth-ink: #f8f8fb;
+  --depth-secondary: #a7a9bc;
+  --depth-muted: #76788e;
+  --depth-line: #232332;
+  --depth-line-strong: #37374e;
   --depth-card-edge: rgba(255, 255, 255, 0.055);
   --depth-action: #b6a3ff;
-  --depth-action-fill: #5633c7;
-  --depth-action-fill-hover: #6542da;
+  --depth-action-fill: #5b38d1;
+  --depth-action-fill-hover: #6a46e3;
   --depth-action-ink: #ffffff;
-  --depth-source: #70e4f3;
-  --depth-supported: #68e1b4;
-  --depth-review: #ffca70;
-  --depth-grid-line: rgba(182, 163, 255, 0.042);
-  --depth-glow-violet: rgba(86, 51, 199, 0.19);
-  --depth-glow-cyan: rgba(112, 228, 243, 0.075);
-  --depth-wash:
-    radial-gradient(85% 42% at 50% -6%, var(--depth-glow-violet), transparent 68%),
-    radial-gradient(50% 30% at 88% 4%, var(--depth-glow-cyan), transparent 72%);
-  --depth-sheet-backdrop: rgba(4, 4, 8, 0.72);
-  --depth-focus-halo: rgba(182, 163, 255, 0.22);
+  --depth-source: #5ce1f2;
+  --depth-supported: #52e0aa;
+  --depth-review: #ffbe5c;
+  --depth-diff-add-bg: rgba(82, 224, 170, 0.08);
+  --depth-diff-rem-bg: rgba(255, 190, 92, 0.08);
+  --depth-dot-color: rgba(182, 163, 255, 0.12);
+  --depth-grid-line: rgba(182, 163, 255, 0.032);
+  --depth-glow-violet: rgba(91, 56, 209, 0.17);
+  --depth-glow-cyan: rgba(92, 225, 242, 0.07);
+  --depth-sheet-backdrop: rgba(4, 4, 8, 0.76);
+  --depth-focus-halo: rgba(182, 163, 255, 0.24);
 }
 
 [data-theme="light"] {
   color-scheme: light;
-  --depth-canvas: #f8f9fb;
+  --depth-canvas: #f4f6fa;
+  --depth-chrome: #eef1f7;
+  --depth-rail: #f8f9fc;
   --depth-surface: #ffffff;
-  --depth-surface-elevated: #f2f4f9;
-  --depth-excerpt-bg: #f4f6fa;
+  --depth-surface-elevated: #f1f3f9;
+  --depth-pane-header: #f5f7fb;
+  --depth-excerpt-bg: #f6f8fc;
   --depth-ink: #101119;
-  --depth-secondary: #505669;
-  --depth-line: #d6d9e3;
-  --depth-line-strong: #aeb4c7;
-  --depth-card-edge: rgba(255, 255, 255, 0.9);
-  --depth-action: #5633c7;
-  --depth-action-fill: #5633c7;
-  --depth-action-fill-hover: #4928b5;
+  --depth-secondary: #4a5064;
+  --depth-muted: #697086;
+  --depth-line: #d4d8e4;
+  --depth-line-strong: #adb4c8;
+  --depth-card-edge: rgba(255, 255, 255, 0.92);
+  --depth-action: #512ec4;
+  --depth-action-fill: #512ec4;
+  --depth-action-fill-hover: #4423ad;
   --depth-action-ink: #ffffff;
-  --depth-source: #006878;
+  --depth-source: #006675;
   --depth-supported: #006844;
-  --depth-review: #884300;
-  --depth-grid-line: rgba(86, 51, 199, 0.04);
-  --depth-glow-violet: rgba(86, 51, 199, 0.09);
-  --depth-glow-cyan: rgba(0, 104, 120, 0.055);
-  --depth-wash:
-    radial-gradient(85% 42% at 50% -6%, var(--depth-glow-violet), transparent 68%),
-    radial-gradient(50% 30% at 88% 4%, var(--depth-glow-cyan), transparent 72%);
-  --depth-sheet-backdrop: rgba(16, 17, 25, 0.42);
-  --depth-focus-halo: rgba(86, 51, 199, 0.16);
+  --depth-review: #8a4400;
+  --depth-diff-add-bg: rgba(0, 104, 68, 0.065);
+  --depth-diff-rem-bg: rgba(138, 68, 0, 0.065);
+  --depth-dot-color: rgba(81, 46, 196, 0.14);
+  --depth-grid-line: rgba(81, 46, 196, 0.032);
+  --depth-glow-violet: rgba(81, 46, 196, 0.08);
+  --depth-glow-cyan: rgba(0, 102, 117, 0.05);
+  --depth-sheet-backdrop: rgba(16, 17, 25, 0.44);
+  --depth-focus-halo: rgba(81, 46, 196, 0.18);
 }
 
 @layer base {
@@ -84,7 +92,7 @@
   }
 
   :focus-visible {
-    outline: 3px solid var(--depth-action);
+    outline: 2px solid var(--depth-action);
     outline-offset: 2px;
   }
 
@@ -95,29 +103,28 @@
   }
 }
 
-/* Static PatternCraft dot/grid + Neat-inspired dual atmospheric wash (zero WebGL on reading surfaces) */
+/* Precision drafting dot-matrix + subtle radial horizon (zero WebGL, zero tiling seams) */
 .depth-canvas-bg {
   background-color: var(--depth-canvas);
   background-image:
-    radial-gradient(85% 42% at 50% -6%, var(--depth-glow-violet), transparent 68%),
-    radial-gradient(50% 30% at 88% 4%, var(--depth-glow-cyan), transparent 72%),
-    linear-gradient(to right, var(--depth-grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--depth-grid-line) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
-  background-repeat: no-repeat, no-repeat, repeat, repeat;
-  background-position: 0 0, 0 0, -1px -1px, -1px -1px;
+    radial-gradient(65% 40% at 48% -8%, var(--depth-glow-violet), transparent 72%),
+    radial-gradient(45% 32% at 92% 0%, var(--depth-glow-cyan), transparent 72%),
+    radial-gradient(var(--depth-dot-color) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+  background-repeat: no-repeat, no-repeat, repeat;
+  background-position: 0 0, 0 0, 0 0;
 }
 
-/* Elevated neutral surface with subtle inner top edge highlight */
+/* Elevated systems pane with inner specular hairline */
 .depth-card {
   position: relative;
-  border-radius: 14px;
+  border-radius: 12px;
   border: 1px solid var(--depth-line);
   background-color: var(--depth-surface);
   box-shadow: inset 0 1px 0 var(--depth-card-edge);
 }
 
-/* Static ShineBorder-inspired top cyan-to-violet hairline accent for signature cards */
+/* Crisp static top edge beam (cyan -> violet) inspired by MagicUI ShineBorder */
 .depth-card-accent {
   overflow: hidden;
 }
@@ -132,11 +139,30 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    var(--depth-source) 28%,
-    var(--depth-action) 68%,
+    var(--depth-source) 24%,
+    var(--depth-action) 70%,
     transparent 100%
   );
-  opacity: 0.65;
+  opacity: 0.72;
+}
+
+/* Tactile IDE keycap badge */
+.depth-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  padding-inline: 0.35rem;
+  border-radius: 5px;
+  border: 1px solid var(--depth-line-strong);
+  background-color: var(--depth-surface-elevated);
+  color: var(--depth-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: 0 1px 0 var(--depth-line);
 }
 
 /* Command-bar focus glow */
@@ -151,10 +177,10 @@
     0 0 0 3px var(--depth-focus-halo);
 }
 
-/* Tactile button response */
+/* Tactile press feedback */
 .depth-press {
   transition:
-    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 110ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 140ms ease,
     background-color 140ms ease,
     color 140ms ease;
@@ -164,9 +190,21 @@
   transform: scale(0.985);
 }
 
+/* Subtle interactive layer-stack card hover */
+.depth-layer-row {
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.depth-layer-row:hover {
+  transform: translateX(2px);
+}
+
 .depth-sheet-shadow {
   box-shadow:
-    0 -12px 40px rgba(0, 0, 0, 0.5),
+    0 -12px 44px rgba(0, 0, 0, 0.54),
     inset 0 1px 0 var(--depth-card-edge);
 }
 
@@ -197,7 +235,6 @@
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
-/* Horizontal scrollable segmented tab rail with clean hidden scrollbar */
 .depth-tab-rail {
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -207,7 +244,23 @@
   display: none;
 }
 
-/* Static/subtle loading placeholder honoring design/ANIMATIONS.md */
+/* Subtle pane scrollbars for desktop */
+@media (min-width: 1024px) {
+  .depth-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .depth-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .depth-scroll::-webkit-scrollbar-thumb {
+    background-color: var(--depth-line-strong);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+}
+
 .depth-skeleton {
   background: linear-gradient(
     90deg,
@@ -219,7 +272,6 @@
   animation: depth-shimmer 1.4s ease-in-out infinite;
 }
 
-/* Motion budget from design/ANIMATIONS.md */
 .depth-sheet-enter {
   animation: depth-sheet-in 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
@@ -252,7 +304,7 @@
 @keyframes depth-sheet-in {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
@@ -273,7 +325,7 @@
 
 @keyframes depth-highlight-fade {
   from {
-    background-color: rgba(112, 228, 243, 0.22);
+    background-color: rgba(92, 225, 242, 0.2);
   }
   to {
     background-color: var(--depth-excerpt-bg);
@@ -288,6 +340,7 @@
   .depth-skeleton,
   .depth-transition,
   .depth-press,
+  .depth-layer-row,
   .depth-composer-shell,
   .depth-bar-fill {
     animation: none !important;

@@ -28,10 +28,10 @@ export function ManifestHintsPanel({ onApplySuggestion }: ManifestHintsPanelProp
   };
 
   return (
-    <div className="space-y-3 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-surface)] p-4">
-      <div className="flex items-center gap-2">
-        <FileCode2 className="h-5 w-5 text-[var(--depth-source)]" aria-hidden="true" />
-        <div>
+    <div className="depth-card min-w-0 space-y-3 overflow-hidden p-4">
+      <div className="flex items-start gap-2.5">
+        <FileCode2 className="mt-0.5 h-5 w-5 shrink-0 text-[var(--depth-source)]" aria-hidden="true" />
+        <div className="min-w-0">
           <h2 className="text-lg font-semibold text-[var(--depth-ink)]">
             Local manifest hints
           </h2>
@@ -41,15 +41,15 @@ export function ManifestHintsPanel({ onApplySuggestion }: ManifestHintsPanelProp
         </div>
       </div>
 
-      <div className="space-y-2">
-        <div className="flex flex-col gap-2 sm:flex-row">
+      <div className="min-w-0 space-y-2">
+        <div className="flex min-w-0 flex-col gap-2">
           <input
             type="text"
             aria-label="Manifest file name"
             value={filename}
             onChange={(e) => setFilename(e.target.value)}
             placeholder="docker-compose.yml, .tool-versions, Cargo.toml..."
-            className="min-h-12 flex-1 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-canvas)] px-3 font-mono text-xs text-[var(--depth-ink)]"
+            className="min-h-12 w-full min-w-0 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-canvas)] px-3 font-mono text-xs text-[var(--depth-ink)]"
           />
           <input
             type="file"
@@ -66,7 +66,7 @@ export function ManifestHintsPanel({ onApplySuggestion }: ManifestHintsPanelProp
                 });
               });
             }}
-            className="min-h-12 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-canvas)] px-3 py-2 text-xs text-[var(--depth-secondary)]"
+            className="min-h-12 w-full min-w-0 rounded-xl border border-[var(--depth-line)] bg-[var(--depth-canvas)] px-3 py-2 text-xs text-[var(--depth-secondary)] file:mr-3 file:rounded-lg file:border-0 file:bg-[var(--depth-surface-elevated)] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[var(--depth-ink)]"
           />
         </div>
 
