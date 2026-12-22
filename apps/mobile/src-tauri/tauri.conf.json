@@ -12,11 +12,12 @@
   "app": {
     "windows": [
       {
-        "title": "DEPTH",
-        "width": 390,
-        "height": 844,
-        "minWidth": 320,
+        "title": "DEPTH — Version-Aware Reference Layer",
+        "width": 1360,
+        "height": 860,
+        "minWidth": 360,
         "minHeight": 568,
+        "center": true,
         "resizable": true
       }
     ],

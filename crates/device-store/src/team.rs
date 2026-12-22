@@ -184,6 +184,18 @@ impl TeamStore {
         Ok(Self { conn })
     }
 
+    pub fn open(path: &std::path::Path) -> Result<Self, TeamStoreError> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+        }
+        let conn = Connection::open(path)?;
+        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
+        conn.execute_batch(TEAM_SCHEMA_SQL)?;
+        Ok(Self { conn })
+    }
+
     pub fn create_space(&mut self, input: &CreateSpaceInput) -> Result<TeamSpaceRecord, TeamStoreError> {
         if !is_valid_identifier(&input.space_id)
             || !is_valid_identifier(&input.tenant_id)
@@ -535,6 +547,48 @@ impl TeamStore {
             .ok_or(TeamStoreError::NotFound)?;
         let _ = self.write_audit(space_id, caller_id, "finding_read", record_id, "allowed", now);
         Ok(rec)
+    }
+
+    pub fn list_findings(
+        &self,
+        tenant_id: &str,
+        caller_id: &str,
+        space_id: &str,
+        now: &str,
+    ) -> Result<Vec<TeamFindingRecord>, TeamStoreError> {
+        self.require_active_role(
+            tenant_id,
+            space_id,
+            caller_id,
+            &[TeamRole::Owner, TeamRole::Editor, TeamRole::Viewer],
+            "finding_list",
+            space_id,
+            now,
+        )?;
+        let mut stmt = self.conn.prepare(
+            "SELECT record_id, space_id, tenant_id, author_member_id, title, major, snapshot, finding_label, excerpt, source_url, captured_at, published_at
+             FROM team_finding WHERE space_id = ?1 AND tenant_id = ?2 ORDER BY published_at DESC, record_id ASC",
+        )?;
+        let rows = stmt
+            .query_map(params![space_id, tenant_id], |r| {
+                Ok(TeamFindingRecord {
+                    record_id: r.get(0)?,
+                    space_id: r.get(1)?,
+                    tenant_id: r.get(2)?,
+                    author_member_id: r.get(3)?,
+                    title: r.get(4)?,
+                    major: r.get(5)?,
+                    snapshot: r.get(6)?,
+                    finding_label: r.get(7)?,
+                    excerpt: r.get(8)?,
+                    source_url: r.get(9)?,
+                    captured_at: r.get(10)?,
+                    published_at: r.get(11)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let _ = self.write_audit(space_id, caller_id, "finding_list", space_id, "allowed", now);
+        Ok(rows)
     }
 
     pub fn delete_finding(

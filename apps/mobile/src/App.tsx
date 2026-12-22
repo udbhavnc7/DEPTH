@@ -128,6 +128,7 @@ interface AppProps {
 
 export function App({ adapter, deviceStore: injectedStore, teamClient: injectedTeamClient }: AppProps) {
   const [tauriAdapter, setTauriAdapter] = useState<SearchAdapter | null>(null);
+  const [offlineReleaseMode, setOfflineReleaseMode] = useState(false);
 
   const syncAdapter = useMemo<SearchAdapter | null>(() => {
     if (adapter) return adapter;
@@ -148,8 +149,12 @@ export function App({ adapter, deviceStore: injectedStore, teamClient: injectedT
       if (!active || !info) return;
       if (info.api_origin_configured) {
         setTauriAdapter(createTauriApiAdapter());
+        setOfflineReleaseMode(false);
       } else if (info.fixture_mode_allowed) {
         setTauriAdapter(createFixtureAdapter(30));
+        setOfflineReleaseMode(false);
+      } else {
+        setOfflineReleaseMode(true);
       }
     });
     return () => {
@@ -1159,7 +1164,9 @@ export function App({ adapter, deviceStore: injectedStore, teamClient: injectedT
 
                       <div className="depth-card px-4 py-3">
                         <p className="text-[0.875rem] leading-[1.35rem] text-[var(--depth-secondary)]">
-                          {effectiveMajor
+                          {offlineReleaseMode
+                            ? "Offline release mode: no HTTPS DEPTH_API_ORIGIN configured. Saved decisions and installed chapter packs stay readable offline."
+                            : effectiveMajor
                             ? `Ready to search PostgreSQL ${effectiveMajor}. Exact manual passages load before any optional summary.`
                             : "Pick PostgreSQL 16 or 17 above to begin. No account required."}
                         </p>
@@ -1365,9 +1372,16 @@ export function App({ adapter, deviceStore: injectedStore, teamClient: injectedT
                           className="mt-0.5 h-5 w-5 shrink-0 text-[var(--depth-review)]"
                           aria-hidden="true"
                         />
-                        <p className="text-[0.9375rem] text-[var(--depth-ink)]">
-                          {viewState.message}
-                        </p>
+                        <div className="space-y-1">
+                          <p className="text-[0.9375rem] text-[var(--depth-ink)]">
+                            {viewState.message}
+                          </p>
+                          {installedPacks.length > 0 && (
+                            <p className="text-xs text-[var(--depth-secondary)]">
+                              {installedPacks.length} offline chapter {installedPacks.length === 1 ? "pack is" : "packs are"} installed in Library.
+                            </p>
+                          )}
+                        </div>
                       </div>
                       <button
                         type="button"
@@ -1470,9 +1484,7 @@ export function App({ adapter, deviceStore: injectedStore, teamClient: injectedT
             <span
               aria-hidden="true"
               className={`h-1.5 w-1.5 rounded-full ${
-                viewState.status === "loading"
-                  ? "bg-[var(--depth-review)]"
-                  : activeAdapter?.isFixture
+                viewState.status === "loading" || activeAdapter?.isFixture || offlineReleaseMode
                   ? "bg-[var(--depth-review)]"
                   : "bg-[var(--depth-supported)]"
               }`}
@@ -1480,6 +1492,8 @@ export function App({ adapter, deviceStore: injectedStore, teamClient: injectedT
             <span>
               {viewState.status === "loading"
                 ? "SEARCHING"
+                : offlineReleaseMode
+                ? "OFFLINE"
                 : activeAdapter?.isFixture
                 ? "FIXTURE"
                 : "READY"}

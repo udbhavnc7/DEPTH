@@ -130,7 +130,11 @@ async fn main() {
     if let Ok(team_addr) = std::env::var("DEPTH_TEAM_BIND_ADDR") {
         let team_addr = team_addr.trim().to_string();
         if !team_addr.is_empty() {
-            let team_state = TeamState::in_memory().expect("failed to initialize team store");
+            let team_state = match std::env::var("DEPTH_TEAM_DB") {
+                Ok(db) if !db.trim().is_empty() => TeamState::open(Path::new(db.trim()))
+                    .expect("failed to open persistent team SQLite store"),
+                _ => TeamState::in_memory().expect("failed to initialize team store"),
+            };
             let team_app = build_team_router(team_state);
             let team_listener = tokio::net::TcpListener::bind(&team_addr)
                 .await

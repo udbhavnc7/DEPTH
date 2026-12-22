@@ -503,6 +503,7 @@ async fn r3_team_router_isolation_rbac_revocation_and_cross_tenant_denied() {
 
     // Cross-tenant attempt using owner-1 + known record_id also fails (403)
     let res_cross = team_app
+        .clone()
         .oneshot(
             Request::get("/team/v1/spaces/space-r3/findings/rec-public-1")
                 .header("x-depth-tenant", "tenant-b")
@@ -513,4 +514,69 @@ async fn r3_team_router_isolation_rbac_revocation_and_cross_tenant_denied() {
         .await
         .unwrap();
     assert_eq!(res_cross.status(), StatusCode::FORBIDDEN);
+
+    // Owner can list findings in space-r3 and revoked member cannot
+    let res_list_owner = team_app
+        .clone()
+        .oneshot(
+            Request::get("/team/v1/spaces/space-r3/findings")
+                .header("x-depth-tenant", "tenant-a")
+                .header("x-depth-member", "owner-1")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_list_owner.status(), StatusCode::OK);
+    let listed: serde_json::Value =
+        serde_json::from_slice(&res_list_owner.into_body().collect().await.unwrap().to_bytes())
+            .unwrap();
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+
+    let res_list_revoked = team_app
+        .oneshot(
+            Request::get("/team/v1/spaces/space-r3/findings")
+                .header("x-depth-tenant", "tenant-a")
+                .header("x-depth-member", "viewer-1")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_list_revoked.status(), StatusCode::FORBIDDEN);
+}
+
+#[test]
+fn team_state_persists_to_sqlite_file() {
+    let db_path = std::env::temp_dir().join(format!(
+        "depth_team_persist_{}.sqlite",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&db_path);
+    {
+        let state = depth_api::TeamState::open(&db_path).unwrap();
+        let mut store = state.store.lock().unwrap();
+        store
+            .create_space(&depth_device_store::team::CreateSpaceInput {
+                space_id: "space-persist".to_string(),
+                tenant_id: "tenant-p".to_string(),
+                name: "Persistent Team Space".to_string(),
+                owner_member_id: "owner-p".to_string(),
+                retention_days: 90,
+                created_at: "2026-12-22T00:00:00Z".to_string(),
+            })
+            .unwrap();
+    }
+    {
+        let state = depth_api::TeamState::open(&db_path).unwrap();
+        let store = state.store.lock().unwrap();
+        let members = store
+            .list_members("tenant-p", "owner-p", "space-persist", "2026-12-22T00:00:01Z")
+            .unwrap();
+        assert_eq!(members.len(), 1);
+        assert_eq!(members[0].member_id, "owner-p");
+    }
+    let _ = std::fs::remove_file(&db_path);
+    let _ = std::fs::remove_file(db_path.with_extension("sqlite-wal"));
+    let _ = std::fs::remove_file(db_path.with_extension("sqlite-shm"));
 }

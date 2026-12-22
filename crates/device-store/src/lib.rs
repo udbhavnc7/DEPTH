@@ -859,8 +859,9 @@ impl DeviceStore {
                 format!("%{esc}%")
             });
 
-        let mut stmt = self.conn.prepare(
-            "SELECT d.id FROM decision d
+        let mut d_stmt = self.conn.prepare(
+            "SELECT d.id, d.save_key, d.project_id, d.prior_id, d.title, d.question, d.mode, d.saved_at
+             FROM decision d
              WHERE (?1 IS NULL OR d.title LIKE ?1 ESCAPE '\\' OR EXISTS (
                  SELECT 1 FROM evidence e WHERE e.decision_id = d.id AND e.excerpt LIKE ?1 ESCAPE '\\'
              ))
@@ -874,17 +875,108 @@ impl DeviceStore {
              ORDER BY d.saved_at DESC, d.id ASC",
         )?;
 
-        let ids = stmt
+        let mut decisions = d_stmt
             .query_map(params![escaped, major_filter, collection_id, project_id], |r| {
-                r.get::<_, String>(0)
+                Ok(SavedDecision {
+                    id: r.get(0)?,
+                    save_key: r.get(1)?,
+                    project_id: r.get(2)?,
+                    prior_id: r.get(3)?,
+                    title: r.get(4)?,
+                    question: r.get(5)?,
+                    mode: r.get(6)?,
+                    saved_at: r.get(7)?,
+                    captures: Vec::new(),
+                    note: None,
+                    collection_ids: Vec::new(),
+                })
             })?
             .collect::<Result<Vec<_>, _>>()?;
 
-        let mut out = Vec::with_capacity(ids.len());
-        for id in ids {
-            out.push(self.get_decision(&id)?);
+        if decisions.is_empty() {
+            return Ok(decisions);
         }
-        Ok(out)
+
+        let mut index_by_id = std::collections::HashMap::with_capacity(decisions.len());
+        for (idx, dec) in decisions.iter().enumerate() {
+            index_by_id.insert(dec.id.clone(), idx);
+        }
+
+        let mut cap_stmt = self.conn.prepare(
+            "SELECT decision_id, side, major, snapshot, captured_at, finding, predicate, verdict
+             FROM capture ORDER BY decision_id ASC, side ASC",
+        )?;
+        let cap_rows = cap_stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                CaptureInput {
+                    side: r.get::<_, i64>(1)? as u8,
+                    major: r.get(2)?,
+                    snapshot: r.get(3)?,
+                    captured_at: r.get(4)?,
+                    finding: r.get(5)?,
+                    predicate: r.get(6)?,
+                    verdict: r.get(7)?,
+                    evidence: Vec::new(),
+                },
+            ))
+        })?;
+        for row in cap_rows {
+            let (dec_id, cap) = row?;
+            if let Some(&idx) = index_by_id.get(&dec_id) {
+                decisions[idx].captures.push(cap);
+            }
+        }
+
+        let mut ev_stmt = self.conn.prepare(
+            "SELECT decision_id, side, chunk_id, heading, source_url, excerpt, start_byte, end_byte, sha256
+             FROM evidence ORDER BY decision_id ASC, side ASC, rowid ASC",
+        )?;
+        let ev_rows = ev_stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)? as u8,
+                EvidenceInput {
+                    chunk_id: r.get(2)?,
+                    heading: r.get(3)?,
+                    source_url: r.get(4)?,
+                    excerpt: r.get(5)?,
+                    start_byte: r.get::<_, i64>(6)? as usize,
+                    end_byte: r.get::<_, i64>(7)? as usize,
+                    sha256: r.get(8)?,
+                },
+            ))
+        })?;
+        for row in ev_rows {
+            let (dec_id, side, ev) = row?;
+            if let Some(&idx) = index_by_id.get(&dec_id) {
+                if let Some(cap) = decisions[idx].captures.iter_mut().find(|c| c.side == side) {
+                    cap.evidence.push(ev);
+                }
+            }
+        }
+
+        let mut note_stmt = self.conn.prepare("SELECT decision_id, body FROM note")?;
+        let note_rows = note_stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        for row in note_rows {
+            let (dec_id, body) = row?;
+            if let Some(&idx) = index_by_id.get(&dec_id) {
+                decisions[idx].note = Some(body);
+            }
+        }
+
+        let mut mem_stmt = self.conn.prepare(
+            "SELECT decision_id, collection_id FROM membership ORDER BY decision_id ASC, collection_id ASC",
+        )?;
+        let mem_rows = mem_stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        for row in mem_rows {
+            let (dec_id, col_id) = row?;
+            if let Some(&idx) = index_by_id.get(&dec_id) {
+                decisions[idx].collection_ids.push(col_id);
+            }
+        }
+
+        Ok(decisions)
     }
 
     pub fn record_recent(

@@ -18,6 +18,33 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc, Mutex,
 };
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn utc_now_rfc3339() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0) as i64;
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let hour = rem / 3_600;
+    let minute = (rem % 3_600) / 60;
+    let second = rem % 60;
+    // Howard Hinnant civil_from_days algorithm (UTC Gregorian).
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let mut y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    if m <= 2 {
+        y += 1;
+    }
+    format!("{y:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
 
 pub struct TeamState {
     pub store: Mutex<TeamStore>,
@@ -28,6 +55,13 @@ impl TeamState {
     pub fn in_memory() -> Result<Arc<Self>, TeamStoreError> {
         Ok(Arc::new(Self {
             store: Mutex::new(TeamStore::open_in_memory()?),
+            req_seq: AtomicU64::new(1),
+        }))
+    }
+
+    pub fn open(path: &std::path::Path) -> Result<Arc<Self>, TeamStoreError> {
+        Ok(Arc::new(Self {
+            store: Mutex::new(TeamStore::open(path)?),
             req_seq: AtomicU64::new(1),
         }))
     }
@@ -49,7 +83,7 @@ pub fn build_team_router(state: Arc<TeamState>) -> Router {
         )
         .route(
             "/team/v1/spaces/{space_id}/findings",
-            post(post_publish_finding),
+            get(get_findings).post(post_publish_finding),
         )
         .route(
             "/team/v1/spaces/{space_id}/findings/{record_id}",
@@ -269,7 +303,7 @@ async fn get_members(
             "Team store unavailable.",
         );
     };
-    match store.list_members(&tenant_id, &caller_id, &space_id, "2026-12-19T00:00:00Z") {
+    match store.list_members(&tenant_id, &caller_id, &space_id, &utc_now_rfc3339()) {
         Ok(members) => (StatusCode::OK, Json(members)).into_response(),
         Err(e) => map_store_error(req_id, e),
     }
@@ -334,6 +368,39 @@ async fn post_publish_finding(
     }
 }
 
+async fn get_findings(
+    State(state): State<Arc<TeamState>>,
+    AxumPath(space_id): AxumPath<String>,
+    headers: HeaderMap,
+) -> Response {
+    let req_id = state.next_request_id();
+    let Ok((tenant_id, caller_id)) = header_identity(&headers) else {
+        return team_error_response(
+            req_id,
+            StatusCode::UNAUTHORIZED,
+            ErrorCode::Unauthorized,
+            "Missing team caller identity headers.",
+        );
+    };
+    let Ok(store) = state.store.lock() else {
+        return team_error_response(
+            req_id,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            ErrorCode::Internal,
+            "Team store unavailable.",
+        );
+    };
+    match store.list_findings(&tenant_id, &caller_id, &space_id, &utc_now_rfc3339()) {
+        Ok(list) => {
+            let mut resp = (StatusCode::OK, Json(list)).into_response();
+            resp.headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            resp
+        }
+        Err(e) => map_store_error(req_id, e),
+    }
+}
+
 async fn get_finding(
     State(state): State<Arc<TeamState>>,
     AxumPath((space_id, record_id)): AxumPath<(String, String)>,
@@ -361,7 +428,7 @@ async fn get_finding(
         &caller_id,
         &space_id,
         &record_id,
-        "2026-12-19T00:00:00Z",
+        &utc_now_rfc3339(),
     ) {
         Ok(rec) => {
             let mut resp = (StatusCode::OK, Json(rec)).into_response();
@@ -400,7 +467,7 @@ async fn delete_finding(
         &caller_id,
         &space_id,
         &record_id,
-        "2026-12-19T00:00:00Z",
+        &utc_now_rfc3339(),
     ) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => map_store_error(req_id, e),
@@ -429,7 +496,7 @@ async fn get_audit(
             "Team store unavailable.",
         );
     };
-    match store.list_audit(&tenant_id, &caller_id, &space_id, "2026-12-19T00:00:00Z") {
+    match store.list_audit(&tenant_id, &caller_id, &space_id, &utc_now_rfc3339()) {
         Ok(logs) => (StatusCode::OK, Json(logs)).into_response(),
         Err(e) => map_store_error(req_id, e),
     }
